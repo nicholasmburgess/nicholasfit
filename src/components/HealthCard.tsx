@@ -2,15 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Button, Card } from "@/components/Card";
-import { LiftLine } from "@/components/Charts";
 import { healthError, listHealthDays, listHealthWorkouts, recoverySummary } from "@/lib/health-store";
 import { onNative, postNative, useIsNativeApp, type HealthDay, type HealthWorkout } from "@/lib/native";
 
-const trend = (now: number | null, before: number | null, unit: string) => {
-  if (now == null) return "–";
-  if (before == null || Math.abs(now - before) < (unit === "h" ? 0.2 : 1)) return `${now} ${unit}`;
-  return `${now} ${unit} ${now > before ? "↑" : "↓"}`;
-};
 
 /** Sleep, resting heart rate, HRV and rows from Apple Health (synced by the iPhone app). */
 export function HealthCard() {
@@ -62,12 +56,11 @@ export function HealthCard() {
   if (!days) return null;
   if (!days.length && !native) return null;
   const s = recoverySummary(days);
-  const sleepPoints = days.filter((d) => d.sleepMin != null).map((d) => ({ date: d.day, value: Math.round((d.sleepMin! / 60) * 10) / 10 }));
 
   return (
     <Card className="space-y-3">
       <div className="flex items-baseline justify-between">
-        <h2 className="font-semibold">Recovery · Apple Health</h2>
+        <h2 className="font-semibold">Apple Health</h2>
         {native && (
           <button
             className="text-sm text-accent disabled:opacity-50"
@@ -81,7 +74,7 @@ export function HealthCard() {
       {error && <p className="text-sm text-danger">{error}</p>}
       {days.length === 0 ? (
         <div className="space-y-2">
-          <p className="text-sm text-muted">Bring in sleep, resting heart rate, HRV, steps and your Concept2 rows from Apple Health. Your weekly coaching uses them to judge recovery.</p>
+          <p className="text-sm text-muted">Bring in your steps and Concept2 rows from Apple Health.</p>
           {native && (
             <Button
               disabled={busy}
@@ -93,22 +86,10 @@ export function HealthCard() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div>
-              <p className="text-lg font-semibold tabular-nums">{trend(s.sleepHours, s.sleepHoursBefore, "h")}</p>
-              <p className="text-xs text-muted">Sleep / night</p>
-            </div>
-            <div>
-              <p className="text-lg font-semibold tabular-nums">{trend(s.restingHr, s.restingHrBefore, "bpm")}</p>
-              <p className="text-xs text-muted">Resting HR</p>
-            </div>
-            <div>
-              <p className="text-lg font-semibold tabular-nums">{trend(s.hrvMs, s.hrvMsBefore, "ms")}</p>
-              <p className="text-xs text-muted">HRV</p>
-            </div>
+          <div>
+            <p className="text-lg font-semibold tabular-nums">{s.steps != null ? s.steps.toLocaleString("en-AU") : "–"}</p>
+            <p className="text-xs text-muted">Steps a day, last 7 days</p>
           </div>
-          <p className="text-xs text-muted">7-day averages; arrows compare with the 3 weeks before.{s.steps != null ? ` Steps ${s.steps.toLocaleString("en-AU")} a day.` : ""}</p>
-          {sleepPoints.length > 2 && <LiftLine name="Sleep" unit="h" points={sleepPoints} />}
         </>
       )}
       {rows.length > 0 && (

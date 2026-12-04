@@ -1,0 +1,93 @@
+import { getExercise, type LoadType } from "./exercises";
+
+/**
+ * Your equipment's real weights, so suggestions are always weights you can load.
+ * Defaults: Ironmaster Quick-Lock dumbbells (5 to 75 lb in 5 lb steps: 2.5 lb plates on each end) and the
+ * Quick-Lock kettlebell handle (22.5 lb empty, up to 57.5 lb with the standard screws, 2.5 lb steps), per
+ * Ironmaster's product page. The cable stack's step varies by model, so it's a setting to check.
+ * Weights are still stored in kg everywhere; lb gear just snaps to lb steps and shows the lb number.
+ */
+export type Gear = { unit: "kg" | "lb"; min: number; max: number; step: number };
+export type Equipment = { dumbbell: Gear; kettlebell: Gear; cable: Gear; /** Smallest jump the barbell plates allow (kg, a pair of the smallest plates). */ barbellStepKg: number };
+
+export const DEFAULT_EQUIPMENT: Equipment = {
+  dumbbell: { unit: "lb", min: 5, max: 75, step: 5 },
+  kettlebell: { unit: "lb", min: 22.5, max: 57.5, step: 2.5 },
+  cable: { unit: "kg", min: 2.5, max: 100, step: 2.5 },
+  barbellStepKg: 2.5,
+};
+
+const LB = 0.45359237;
+let current: Equipment = DEFAULT_EQUIPMENT;
+
+/** Set the equipment in use (from the saved plan). Missing parts keep the defaults. */
+export function setEquipment(e: Partial<Equipment> | null | undefined) {
+  current = { ...DEFAULT_EQUIPMENT, ...(e ?? {}) };
+}
+export const getEquipment = () => current;
+
+const gearFor = (load: LoadType | undefined): Gear | null =>
+  load === "dumbbell" ? current.dumbbell : load === "kettlebell" ? current.kettlebell : load === "cable" ? current.cable : null;
+
+const toKg = (g: Gear, n: number) => (g.unit === "lb" ? Math.round(n * LB * 10) / 10 : n);
+const fromKg = (g: Gear, kg: number) => (g.unit === "lb" ? kg / LB : kg);
+
+/** Every weight this gear can be set to, lightest first (kg). */
+function settings(g: Gear): number[] {
+  const out: number[] = [];
+  for (let n = g.min; n <= g.max + 1e-9 && out.length < 400; n += g.step) out.push(toKg(g, Math.round(n * 100) / 100));
+  return out;
+}
+
+/** Nearest weight you can actually load for this exercise. Barbell rounds to the plate step; bodyweight is unchanged. */
+export function snap(exerciseId: string, kg: number): number {
+  const ex = getExercise(exerciseId);
+  if (!ex) return kg;
+  if (ex.load === "barbell") return Math.max(20, Math.round(kg / current.barbellStepKg) * current.barbellStepKg);
+  const g = gearFor(ex.load);
+  if (!g) return kg;
+  const all = settings(g);
+  return all.reduce((best, w) => (Math.abs(w - kg) < Math.abs(best - kg) ? w : best), all[0]);
+}
+
+/**
+ * The weight `steps` settings above (or below, when negative) `kg`. For the adjustable set and the cable stack,
+ * the exercise's usual increment is turned into whole steps of your gear (at least one).
+ */
+export function stepFrom(exerciseId: string, kg: number, steps: number): number {
+  const ex = getExercise(exerciseId);
+  if (!ex) return kg;
+  if (ex.load === "barbell") {
+    const inc = Math.max(ex.increment, current.barbellStepKg);
+    return Math.max(20, Math.round((kg + steps * inc) / current.barbellStepKg) * current.barbellStepKg);
+  }
+  const g = gearFor(ex.load);
+  if (!g) return kg + steps * ex.increment;
+  const all = settings(g);
+  const per = Math.max(1, Math.round(ex.increment / toKg(g, g.step)));
+  const at = all.indexOf(snap(exerciseId, kg));
+  return all[Math.min(all.length - 1, Math.max(0, at + steps * per))];
+}
+
+/** True when this exercise is already at the heaviest setting of your gear. */
+export function atMax(exerciseId: string, kg: number): boolean {
+  const g = gearFor(getExercise(exerciseId)?.load);
+  if (!g) return false;
+  const all = settings(g);
+  return snap(exerciseId, kg) >= all[all.length - 1];
+}
+
+/** "15 lb" for lb gear (null for kg gear), so you know what to load. */
+export function gearLabel(exerciseId: string, kg: number | null): string | null {
+  const ex = getExercise(exerciseId);
+  const g = gearFor(ex?.load);
+  if (!g || g.unit !== "lb" || kg == null) return null;
+  const lb = Math.round(fromKg(g, kg) * 2) / 2;
+  return `${lb} lb${ex?.load === "dumbbell" ? " each" : ""}`;
+}
+
+/** One line for the weekly coach, so it knows the real limits. */
+export function equipmentRule(e: Equipment = current): string {
+  const d = (g: Gear) => `${g.min}–${g.max} ${g.unit} in ${g.step} ${g.unit} steps`;
+  return `Equipment: adjustable dumbbells ${d(e.dumbbell)} each; adjustable kettlebell ${d(e.kettlebell)}; cable stack ${d(e.cable)}. When the kettlebell is at its heaviest setting and goblet squats reach the top of the range, it's time for Barbell_Squat.`;
+}

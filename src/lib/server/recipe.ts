@@ -116,11 +116,23 @@ const PortionOut = z.object({
   portion: z.string().describe("Short description of the portion, e.g. 'about 450 g, a heaped dinner plate'"),
   confidence: z.enum(["low", "medium", "high"]),
   note: z.string().describe("One short sentence on the main cue or assumption. Empty if nothing useful."),
+  sides: z
+    .array(
+      z.object({
+        name: z.string().describe("e.g. 'Steamed white rice'"),
+        portion: z.string().describe("e.g. 'about 1 cup (180 g) cooked'"),
+        kcal: z.number(),
+        protein: z.number().describe("grams"),
+        carbs: z.number().describe("grams"),
+        fat: z.number().describe("grams"),
+      }),
+    )
+    .describe("Food on the plate or in the bowl that is NOT part of the recipe (rice, bread, salad, a side), with your estimate. Empty if none or if there is no photo and the user mentions none."),
 });
 
 const PORTION_SYSTEM = `You estimate portion sizes for a personal fitness app. The user cooked or bought a known recipe and either photographed the portion they are about to eat, described it in words ("one bowl full", "half the recipe", "a third of the tray"), or both. You know the recipe, how many servings it makes, the cooked weight of the whole batch and what one serving looks like. Work out how many servings are on the plate or in the bowl.
 
-Judge size from visual cues: plate or bowl diameter (Australian dinner plates are usually 26–28 cm, pasta bowls 20–23 cm), cutlery, hands, and the depth of food. Account for things on the plate that are not part of the recipe (rice, bread, salad) by mentioning them in the note instead of counting them. Photo portion estimates tend to undercount, so when torn between two sizes, choose the larger. If the user gives words such as "half the pot" or "had seconds", trust them over the photo. For words alone, turn fractions of the recipe directly into servings (half of a 4-serve recipe is 2), and turn everyday measures ("a bowl", "a plate", "a cup") into grams with typical Australian sizes (a full pasta bowl holds about 350–400 g of a dense dish like pasta, curry or stew; a dinner plate about 450 g) and compare with the batch weight. If the photo shows no food, return 1 serving with low confidence and say so in the note.`;
+Judge size from visual cues: plate or bowl diameter (Australian dinner plates are usually 26–28 cm, pasta bowls 20–23 cm), cutlery, hands, and the depth of food. Things on the plate that are not part of the recipe (rice, bread, salad, a side) are not counted in servings: list each in sides with an estimate from the same Australian food data, so the user can add them in one tap. If the user's words mention a side ("with rice"), list it too. Photo portion estimates tend to undercount, so when torn between two sizes, choose the larger. If the user gives words such as "half the pot" or "had seconds", trust them over the photo. For words alone, turn fractions of the recipe directly into servings (half of a 4-serve recipe is 2), and turn everyday measures ("a bowl", "a plate", "a cup") into grams with typical Australian sizes (a full pasta bowl holds about 350–400 g of a dense dish like pasta, curry or stew; a dinner plate about 450 g) and compare with the batch weight. If the photo shows no food, return 1 serving with low confidence and say so in the note.`;
 
 /** Looks at a photo of a portion and says how many servings of the recipe it is. */
 export async function estimatePortion(input: { recipe?: Recipe; image?: string; note?: string } | null): Promise<Result<PortionEstimate>> {
@@ -156,7 +168,8 @@ export async function estimatePortion(input: { recipe?: Recipe; image?: string; 
     });
     const out = res.parsed_output;
     if (res.stop_reason === "refusal" || !out) return { ok: false, status: 422, error: "Couldn't work that out. Set the serves yourself." };
-    return { ok: true, data: { ...out, servings: Math.min(20, Math.max(0.1, Math.round(out.servings * 10) / 10)) } };
+    const sides = (out.sides ?? []).slice(0, 5).map((x) => ({ ...x, kcal: Math.round(x.kcal), protein: Math.round(x.protein), carbs: Math.round(x.carbs), fat: Math.round(x.fat) }));
+    return { ok: true, data: { ...out, sides, servings: Math.min(20, Math.max(0.1, Math.round(out.servings * 10) / 10)) } };
   } catch (e) {
     return claudeError(e);
   }

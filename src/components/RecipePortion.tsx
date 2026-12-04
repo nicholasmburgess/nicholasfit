@@ -3,35 +3,12 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/Card";
 import { resizePhoto } from "@/lib/image";
-import { perServing, scale, type PortionEstimate, type Recipe } from "@/lib/recipe";
+import { amountNumber, perServing, scale, totalOf, type PortionEstimate, type Recipe, type RecipeIngredient } from "@/lib/recipe";
+import { rememberRecipe } from "@/lib/recipe-store";
 import { newId } from "@/lib/store";
 import type { Meal } from "@/lib/types";
 
-const KEY = "nf-recipes";
-
-/** Recipes read recently, newest first (kept on this device so leftovers are one tap). */
-export function savedRecipes(): Recipe[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(list) ? list.filter((r) => r && r.id && r.servings > 0 && r.total) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function rememberRecipe(r: Recipe) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify([r, ...savedRecipes().filter((x) => x.id !== r.id && (x.url === null || x.url !== r.url))].slice(0, 6)));
-  } catch {
-    // Storage full or blocked: the recipe still works this time.
-  }
-}
-
-export function forgetRecipe(id: string) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(savedRecipes().filter((x) => x.id !== id)));
-  } catch {}
-}
+export { forgetRecipe, rememberRecipe, savedRecipes, syncRecipes } from "@/lib/recipe-store";
 
 function fmt(n: number) {
   return String(Math.round(n * 100) / 100);
@@ -46,10 +23,34 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
   const [est, setEst] = useState<PortionEstimate | null>(null);
   const [busy, setBusy] = useState<"photo" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  /** Sides on the plate (from the estimate) that are switched on. */
+  const [sidesOn, setSidesOn] = useState<boolean[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const one = perServing(recipe);
-  const meal = scale(recipe.total, eaten / recipe.servings);
+  const dish = scale(recipe.total, eaten / recipe.servings);
+  const sides = (est?.sides ?? []).filter((_, i) => sidesOn[i]);
+  const meal = sides.reduce((t, x) => ({ kcal: t.kcal + x.kcal, protein: t.protein + x.protein, carbs: t.carbs + x.carbs, fat: t.fat + x.fat }), dish);
+
+  /** Change one ingredient's amount (scaling its nutrition) or remove it: cooked it differently this time. */
+  function editIngredient(n: number, next: RecipeIngredient | null) {
+    const ingredients = recipe.ingredients.flatMap((x, i) => (i !== n ? [x] : next ? [next] : []));
+    if (!ingredients.length) return;
+    const r = { ...recipe, ingredients, total: totalOf(ingredients) };
+    setRecipe(r);
+    rememberRecipe(r);
+  }
+
+  function setAmount(n: number, text: string) {
+    const ing = recipe.ingredients[n];
+    const was = amountNumber(ing.amount);
+    const now = Number(text);
+    if (was == null || !(was > 0) || !Number.isFinite(now) || now <= 0) return;
+    const f = now / was;
+    const r1 = (x: number) => Math.round(x * 10) / 10;
+    editIngredient(n, { ...ing, amount: ing.amount.replace(/^\d+(?:\.\d+)?/, String(now)), kcal: Math.round(ing.kcal * f), protein: r1(ing.protein * f), carbs: r1(ing.carbs * f), fat: r1(ing.fat * f) });
+  }
 
   function changeServings(v: string) {
     setServingsText(v);
@@ -74,6 +75,7 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
       if (!res.ok) throw new Error(data.error ?? "Estimate failed");
       setEst(data);
       setEaten(data.servings);
+      setSidesOn((data.sides ?? []).map(() => true));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Estimate failed");
     } finally {
@@ -100,8 +102,8 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
       await onSave({
         id: newId(),
         eatenAt: eatenAt(),
-        description: recipe.title,
-        items: [{ name: recipe.title, portion, ...meal }],
+        description: sides.length ? `${recipe.title} with ${sides.map((x) => x.name.toLowerCase()).join(", ")}` : recipe.title,
+        items: [{ name: recipe.title, portion, ...dish }, ...sides.map((x) => ({ name: x.name, portion: x.portion, kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat }))],
         kcal: meal.kcal,
         protein: Math.round(meal.protein),
         carbs: Math.round(meal.carbs),
@@ -149,15 +151,38 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
       <details className="rounded-xl bg-card-2 px-3 py-2 text-sm">
         <summary className="cursor-pointer text-muted">Ingredients ({recipe.ingredients.length})</summary>
         <ul className="mt-1 divide-y divide-line">
-          {recipe.ingredients.map((i, n) => (
-            <li key={n} className="flex justify-between gap-3 py-1">
-              <span>
-                {i.name} <span className="text-muted">· {i.amount}</span>
-              </span>
-              <span className="shrink-0 tabular-nums text-muted">{Math.round(i.kcal)} kcal</span>
-            </li>
-          ))}
+          {recipe.ingredients.map((i, n) => {
+            const num = amountNumber(i.amount);
+            return (
+              <li key={`${n}-${i.name}`} className="flex items-center justify-between gap-3 py-1">
+                <span className="min-w-0">
+                  {i.name}{" "}
+                  {editing && num != null ? (
+                    <input
+                      inputMode="decimal"
+                      aria-label={`Amount of ${i.name}`}
+                      defaultValue={num}
+                      onBlur={(e) => setAmount(n, e.target.value)}
+                      className="w-16 rounded-md border border-line bg-card px-1 py-0.5 text-center text-xs tabular-nums"
+                    />
+                  ) : null}
+                  <span className="text-muted"> · {editing && num != null ? i.amount.replace(/^\d+(?:\.\d+)?\s*/, "") : i.amount}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2 tabular-nums text-muted">
+                  {Math.round(i.kcal)} kcal
+                  {editing && recipe.ingredients.length > 1 && (
+                    <button onClick={() => editIngredient(n, null)} aria-label={`Remove ${i.name}`} className="px-1 text-danger">
+                      ✕
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
         </ul>
+        <button className="mt-1 text-xs text-accent" onClick={() => setEditing(!editing)}>
+          {editing ? "Done editing" : "Cooked it differently? Edit amounts"}
+        </button>
         {recipe.note && <p className="mt-1 text-xs text-muted">{recipe.note}</p>}
       </details>
 
@@ -210,6 +235,20 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
           <p className="mt-1 text-xs text-muted">
             {photo ? "From the photo" : "From your words"}: {est.portion}. Confidence {est.confidence}.{est.note ? ` ${est.note}` : ""}
           </p>
+        )}
+        {(est?.sides ?? []).length > 0 && (
+          <div className="mt-2 space-y-1 border-t border-line pt-2">
+            <p className="text-xs text-muted">Also on the plate (not part of the recipe):</p>
+            {est!.sides!.map((x, i) => (
+              <label key={i} className="flex items-center justify-between gap-3 text-sm">
+                <span className="flex items-center gap-2">
+                  <input type="checkbox" className="h-4 w-4" checked={!!sidesOn[i]} onChange={() => setSidesOn(sidesOn.map((v, j) => (j === i ? !v : v)))} />
+                  {x.name} <span className="text-muted">· {x.portion}</span>
+                </span>
+                <span className="shrink-0 tabular-nums text-muted">{x.kcal} kcal</span>
+              </label>
+            ))}
+          </div>
         )}
         {!est && <p className="mt-1 text-xs text-muted">Say how much or take a photo and Claude sets this, or use − and + yourself.</p>}
       </div>

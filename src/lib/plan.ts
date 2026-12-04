@@ -28,11 +28,15 @@ export type Plan = {
   rowCoaching?: RowCoaching;
   /** A weekly review that has been run but not yet accepted or skipped, so it isn't lost (or re-run) when you leave the page. */
   pendingReview?: { week: string; summary: string; changes: PlanChange[] };
+  /** Days marked off-plan on the Food tab (YYYY-MM-DD): left out of the calorie check-in. Kept with the plan so it syncs. */
+  offPlanDays?: string[];
+  /** Your equipment's real weight steps (see equipment.ts). */
+  equipment?: import("./equipment").Equipment;
   /** Built-in plan updates applied so far (see upgradePlan). */
   version?: number;
 };
 
-export const PLAN_VERSION = 2;
+export const PLAN_VERSION = 3;
 
 export const DEFAULT_RULES = ["Low ceiling: never lift weight overhead while standing. Seated overhead pressing on a bench is fine."];
 
@@ -51,11 +55,19 @@ export const DEFAULT_PLAN: Plan = {
  * of the plan is still as it started, so the coach's and your own changes are kept.
  * v2: bench press 3 → 4 sets, and a cable curl + rope pushdown superset in Strength A (chest, biceps and
  * triceps were at about 4.5 weekly sets against the ~10 the app aims for).
+ * v3: Strength B's seated dumbbell shoulder press becomes incline bench press (chest about 5.5 weekly sets
+ * against shoulders about 21), only when the press is still in the routine.
  */
 export function upgradePlan(plan: Plan): Plan {
   if ((plan.version ?? 1) >= PLAN_VERSION) return plan;
+  const from = plan.version ?? 1;
   const routines = plan.routines.map((r) => {
-    if (r.key !== "A") return r;
+    if (r.key === "B" && from < 3) {
+      const incline = "Barbell_Incline_Bench_Press_-_Medium_Grip";
+      if (r.items.some((i) => i.exerciseId === incline)) return r;
+      return { ...r, items: r.items.map((i) => (i.exerciseId === "Dumbbell_Shoulder_Press" ? { exerciseId: incline, target: { sets: 3, repMin: 6, repMax: 10, restSec: 120 } } : i)) };
+    }
+    if (r.key !== "A" || from >= 2) return r;
     const fresh = ROUTINES.find((x) => x.key === "A")!;
     let items = r.items.map((i) => (i.exerciseId === "Barbell_Bench_Press_-_Medium_Grip" && i.target.sets === 3 ? { ...i, target: { ...i.target, sets: 4 } } : i));
     const arms = fresh.items.filter((i) => i.group === "arms");

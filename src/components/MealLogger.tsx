@@ -5,7 +5,7 @@ import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { Button, Card } from "@/components/Card";
 import { resizePhoto } from "@/lib/image";
 import { forGrams, lookupBarcode, type Product } from "@/lib/off";
-import { RecipePortion, forgetRecipe, rememberRecipe, savedRecipes } from "@/components/RecipePortion";
+import { RecipePortion, forgetRecipe, rememberRecipe, savedRecipes, syncRecipes } from "@/components/RecipePortion";
 import { looksLikeUrl, normaliseUrl, perServing, type Recipe } from "@/lib/recipe";
 import { newId } from "@/lib/store";
 import type { Meal, MealItem } from "@/lib/types";
@@ -47,9 +47,13 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
   const [pasteRecipe, setPasteRecipe] = useState(false);
   const isLink = looksLikeUrl(text);
   // Recipe meals are listed under "Your recipes" (a new portion each time), so leave them out of one-tap repeats.
-  const repeats = recent.filter((m) => !recipes.some((r) => r.title.trim().toLowerCase() === m.description.trim().toLowerCase()));
+  const repeats = recent.filter((m) => !recipes.some((r) => m.description.trim().toLowerCase().startsWith(r.title.trim().toLowerCase())));
 
-  useEffect(() => setRecipes(savedRecipes()), [recipe]);
+  // Show this device's recipes straight away, then the ones saved from your other devices.
+  useEffect(() => {
+    setRecipes(savedRecipes());
+    syncRecipes().then(setRecipes).catch(() => {});
+  }, [recipe]);
 
   async function readRecipe() {
     setBusy(true);

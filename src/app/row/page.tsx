@@ -7,12 +7,11 @@ import { Card } from "@/components/Card";
 import { RowReviewCard } from "@/components/RowReviewCard";
 import { foodStore } from "@/lib/food-store";
 import { formatDate } from "@/lib/format";
-import { listHealthDays } from "@/lib/health-store";
 import { hasNativeWorkout, openOnPhone, postNative } from "@/lib/native";
 import type { Plan } from "@/lib/plan";
 import { planStore } from "@/lib/plan-store";
 import { ZONE_PCT, formatSplit, rowLine, workoutRows } from "@/lib/row";
-import { ROW_SESSIONS, type RowSession, easySplit, fourByFourUnlocked, harderRows, readiness, sessionSeconds, targetSplit, zonesMax } from "@/lib/row-sessions";
+import { ROW_SESSIONS, type RowSession, easySplit, fourByFourUnlocked, harderRows, sessionSeconds, targetSplit, zonesMax } from "@/lib/row-sessions";
 import { startWorkout } from "@/lib/start";
 import type { Workout } from "@/lib/types";
 import { useWorkouts } from "@/lib/useWorkouts";
@@ -43,17 +42,10 @@ export default function RowPage() {
   const { workouts, error } = useWorkouts();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [birthYear, setBirthYear] = useState<number | null>(null);
-  const [signs, setSigns] = useState<string[] | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
   useEffect(() => {
     planStore.get().then(setPlan);
     foodStore.getProfile().then((p) => setBirthYear(p?.birthYear ?? null)).catch(() => {});
-    listHealthDays(28)
-      .then((d) => {
-        const r = readiness(d);
-        if (r.suggestEasy) setSigns(r.signs);
-      })
-      .catch(() => {});
   }, []);
   if (!workouts || !plan) return <p className="pt-10 text-center text-muted">Loading…</p>;
 
@@ -104,15 +96,6 @@ export default function RowPage() {
         </Card>
       )}
 
-      {signs && (
-        <Card className="border-warn/60">
-          <h2 className="font-semibold">Recovery looks low today</h2>
-          <p className="mt-1 text-sm text-muted">
-            {signs.map((x) => x[0].toUpperCase() + x.slice(1)).join(" · ")}. An easy row today, and the harder one another day, will do more for you.
-          </p>
-        </Card>
-      )}
-
       <div className="space-y-2 md:grid md:grid-cols-2 md:gap-2 md:space-y-0">
         <SessionCard
           tag={ZONE_TAG.ROW}
@@ -124,7 +107,6 @@ export default function RowPage() {
           busy={starting === "ROW"}
           disabled={!!starting || !!active}
           onStart={() => start("ROW")}
-          recommended={!!signs}
         />
         {ROW_SESSIONS.map((s) => {
           const locked = s.key === "ROW_4X4" && !unlocked;

@@ -12,6 +12,8 @@ import { NumberSheet } from "@/components/NumberSheet";
 import { WorkoutSummary } from "@/components/WorkoutSummary";
 import { WORKOUT_EVENT } from "@/components/NativeBridge";
 import { describePlates, warmupSets } from "@/lib/plates";
+import { gearLabel } from "@/lib/equipment";
+import { planStore } from "@/lib/plan-store";
 import { MAX_ADJUSTABLE_SETUPS, adjustableSetups, isAdjustable, planAdjustable } from "@/lib/adjustable";
 import { getExercise, unitLabel, weightLabel } from "@/lib/exercises";
 import { formatDate, formatDuration } from "@/lib/format";
@@ -42,6 +44,10 @@ export default function WorkoutPage() {
   const dirty = useRef(false);
   const latest = useRef<Workout | null>(null);
 
+  // Loads your equipment settings so suggestions and in-workout changes use weights you can load.
+  useEffect(() => {
+    planStore.get().catch(() => {});
+  }, []);
   useEffect(() => {
     (async () => {
       const [w, all] = await Promise.all([store.getWorkout(id), store.listWorkouts()]);
@@ -563,6 +569,11 @@ function EntryCard({
         {ex.load === "barbell" && plateWeight != null && !readOnly && (
           <p className="pt-1 text-xs text-muted">
             {plateWeight} kg · {describePlates(plateWeight)}
+          </p>
+        )}
+        {gearLabel(entry.exerciseId, plateWeight) && !readOnly && (
+          <p className="pt-1 text-xs text-muted">
+            {plateWeight} kg = load {gearLabel(entry.exerciseId, plateWeight)}
           </p>
         )}
       </div>

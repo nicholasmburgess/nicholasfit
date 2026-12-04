@@ -12,6 +12,7 @@ import { WithingsCard } from "@/components/WithingsCard";
 import { RemindersCard } from "@/components/RemindersCard";
 import { WaistCard } from "@/components/WaistCard";
 import { HealthCard } from "@/components/HealthCard";
+import { EquipmentCard } from "@/components/EquipmentCard";
 import { MuscleSetsCard } from "@/components/MuscleSetsCard";
 import { CheckinCard } from "@/components/CheckinCard";
 import type { Checkin } from "@/lib/checkin";
@@ -129,6 +130,7 @@ export default function ProgressPage() {
         </Card>
       )}
       <WaistCard />
+      <EquipmentCard />
       <HealthCard />
       <RemindersCard />
       <WidgetCard />

@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Card } from "@/components/Card";
 import { coachRows, coachSessions, reviewDue, reviewWeekEnd, weeksTraining } from "@/lib/coach";
-import { listHealthDays, recoverySummary } from "@/lib/health-store";
 import { plannedMuscleSets, weeklyMuscleSets } from "@/lib/muscles";
+import { liveRoutines } from "@/lib/new-workout";
+import { equipmentRule } from "@/lib/equipment";
 import { applyChange, describeChange, weekKey, type Plan, type PlanChange } from "@/lib/plan";
 import { planStore } from "@/lib/plan-store";
 import type { Workout } from "@/lib/types";
@@ -31,25 +32,24 @@ export function CoachCard({ workouts, plan, onPlan }: { workouts: Workout[]; pla
     setBusy(true);
     setError(null);
     try {
-      const health = await listHealthDays(28).catch(() => []);
-      const recovery = health.length ? recoverySummary(health) : null;
+      // Review the plan as it's really being trained (kept swaps, plank moved on to Pallof press), and keep that as the plan.
+      const base: Plan = { ...plan, routines: liveRoutines(plan, workouts) };
       const res = await fetch("/api/coach", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          plan: plan.routines,
-          rules: plan.rules,
+          plan: base.routines,
+          rules: [...base.rules, equipmentRule()],
           sessions: coachSessions(workouts),
           weeksTraining: weeksTraining(workouts),
-          recovery,
           // Last full week, Monday to Sunday.
-          muscleSets: { planned: plannedMuscleSets(plan.routines), lastWeek: weeklyMuscleSets(workouts, 7, reviewWeekEnd()) },
+          muscleSets: { planned: plannedMuscleSets(base.routines), lastWeek: weeklyMuscleSets(workouts, 7, reviewWeekEnd()) },
           rows: coachRows(workouts),
         }),
       });
       const data = await res.json().catch(() => ({ error: "Unexpected response" }));
       if (!res.ok) throw new Error(data.error ?? "Review failed");
-      const next = { ...plan, pendingReview: { week: thisWeek, summary: (data as Review).summary, changes: (data as Review).changes } };
+      const next = { ...base, pendingReview: { week: thisWeek, summary: (data as Review).summary, changes: (data as Review).changes } };
       setKeep(null);
       onPlan(next);
       await planStore.save(next).catch(() => {});

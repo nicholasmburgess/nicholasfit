@@ -7,12 +7,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { MAX_ADJUSTABLE_SETUPS, adjustableSetups, isAdjustable } from "@/lib/adjustable";
 import { getExercise, unitLabel, weightLabel } from "@/lib/exercises";
 import { describePlates, warmupSets } from "@/lib/plates";
+import { gearLabel } from "@/lib/equipment";
 import { FEELS } from "@/lib/feel";
 import { addReps, applyFeel, exerciseHistory } from "@/lib/progression";
 import { bests, isLivePr } from "@/lib/records";
 import { linkNext, nextUp, restAfter, restSeconds, supersetBlocker, supersetLabel, unlink } from "@/lib/superset";
 import { ROW_EXERCISE, formatSplit, rowLine } from "@/lib/row";
-import { getRowSession, readiness } from "@/lib/row-sessions";
+import { getRowSession } from "@/lib/row-sessions";
 import type { Entry, Feel, RowPiece, SetLog, Workout } from "@/lib/types";
 import { DemoSheet } from "./DemoSheet";
 import { saveDemosForOffline } from "./demos";
@@ -20,7 +21,6 @@ import type { HrSample, HrUpdate } from "./heartRate";
 import { Pm5Session, type Pm5Update } from "./pm5";
 import { RowOverlay, RowStatus, liveHeart } from "./RowLive";
 import { IntervalTracker, type IntervalState } from "./intervals";
-import { authorize, healthAvailable, readHealth } from "./health";
 import { endRest as endLockScreenRest, showRest } from "./restActivity";
 import { onSyncChange, pendingCount, saveWorkout } from "./store";
 
@@ -94,7 +94,6 @@ export function WorkoutScreen({
   const [iv, setIv] = useState<IntervalState | null>(null);
   const hrRef = useRef(hr);
   hrRef.current = hr;
-  const [recovery, setRecovery] = useState<string[] | null>(null);
 
   useEffect(() => {
     Notifications.requestPermissionsAsync().catch(() => {});
@@ -229,35 +228,6 @@ export function WorkoutScreen({
     };
   }, [hasRow]);
 
-  // Before a harder row: check recovery in Apple Health (two signs must agree, like the weekly coach).
-  useEffect(() => {
-    if (!guidedSession || !healthAvailable()) return;
-    let gone = false;
-    authorize()
-      .then(() => readHealth(28))
-      .then(({ days }) => {
-        const r = readiness(days);
-        if (!gone && r.suggestEasy && !latest.current.entries.some((e) => e.sets.some((x) => x.done))) setRecovery(r.signs);
-      })
-      .catch(() => {});
-    return () => {
-      gone = true;
-    };
-  }, [guidedSession?.key]);
-
-  /** Turn this guided row into an easy row (recovery looked low). */
-  function swapToEasy() {
-    tap();
-    setRecovery(null);
-    update((x) => ({
-      ...x,
-      name: "Easy row",
-      templateKey: "ROW",
-      entries: x.entries.map((e) =>
-        e.rowPlan ? { ...e, rowPlan: undefined, target: { ...e.target, repMin: 20, repMax: 30 }, goalReps: 20, hint: "Swapped to an easy row: zone 2 the whole way.", sets: e.sets.map((st) => ({ ...st, reps: st.done ? st.reps : 20 })) } : e,
-      ),
-    }));
-  }
 
   function changeSet(ei: number, si: number, patch: Partial<SetLog>) {
     updateEntry(ei, (e) => {
@@ -394,22 +364,6 @@ export function WorkoutScreen({
           </Text>
         )}
         {pending > 0 && <Text style={[s.small, { color: c.muted }]}>Saved on this phone. It syncs when you have signal.</Text>}
-        {recovery && (
-          <View style={[s.card, { backgroundColor: c.card, borderColor: c.warn, padding: 16, gap: 10 }]}>
-            <Text style={{ color: c.text, fontSize: 17, fontWeight: "700" }}>Recovery looks low today</Text>
-            <Text style={{ color: c.muted, fontSize: 15 }}>
-              {recovery.map((x) => x[0].toUpperCase() + x.slice(1)).join(" · ")}. A hard session on a low day adds fatigue without much benefit. An easy row still counts.
-            </Text>
-            <View style={[s.row, { gap: 10 }]}>
-              <Pressable onPress={swapToEasy} style={[s.wide, { flex: 1, backgroundColor: c.accent, borderColor: c.accent, height: 50 }]}>
-                <Text style={{ color: c.accentInk, fontSize: 16, fontWeight: "700" }}>Easy row instead</Text>
-              </Pressable>
-              <Pressable onPress={() => setRecovery(null)} style={[s.wide, { flex: 1, borderColor: c.line, height: 50 }]}>
-                <Text style={{ color: c.text, fontSize: 16 }}>Row as planned</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
 
         {w.entries.map((e, ei) => (
           <EntryCard
@@ -750,6 +704,11 @@ function EntryCard({
         {ex.load === "barbell" && plateWeight != null && (
           <Text style={[s.small, { color: c.muted, paddingHorizontal: 6, paddingTop: 2 }]}>
             {plateWeight} kg · {describePlates(plateWeight)}
+          </Text>
+        )}
+        {gearLabel(entry.exerciseId, plateWeight) && (
+          <Text style={[s.small, { color: c.muted, paddingHorizontal: 6, paddingTop: 2 }]}>
+            {plateWeight} kg = load {gearLabel(entry.exerciseId, plateWeight)}
           </Text>
         )}
       </View>
