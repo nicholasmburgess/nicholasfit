@@ -61,14 +61,14 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
     }
   }
 
-  async function judge(image: string, words = note) {
+  async function judge(image: string | null, words = note) {
     setBusy("photo");
     setError(null);
     try {
       const res = await fetch("/api/recipe-portion", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recipe, image, note: words }),
+        body: JSON.stringify({ recipe, image: image ?? undefined, note: words }),
       });
       const data = await res.json().catch(() => ({ error: "Unexpected response" }));
       if (!res.ok) throw new Error(data.error ?? "Estimate failed");
@@ -165,26 +165,26 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
         <div className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={`data:image/jpeg;base64,${photo}`} alt="Your portion" className="max-h-48 w-full rounded-xl object-cover" />
-          {busy === "photo" && <div className="absolute inset-0 grid place-items-center rounded-xl bg-bg/60 text-sm font-medium">Judging your portion…</div>}
+          {busy === "photo" && <div className="absolute inset-0 grid place-items-center rounded-xl bg-bg/60 text-sm font-medium">Working out your portion…</div>}
         </div>
       )}
       <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => pickPhoto(e.target.files?.[0])} />
+      <input
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && note.trim() && !busy) judge(photo); }}
+        enterKeyHint="done"
+        placeholder="How much? e.g. one bowl, half the recipe"
+        className="w-full rounded-xl border border-line bg-card-2 px-3 py-2 text-base outline-none placeholder:text-muted focus:border-accent"
+      />
       <div className="flex gap-2">
-        <input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="Optional, e.g. had seconds"
-          className="min-w-0 flex-1 rounded-xl border border-line bg-card-2 px-3 py-2 text-base outline-none placeholder:text-muted focus:border-accent"
-        />
-        {photo && note.trim() && !busy && (
-          <Button variant="secondary" onClick={() => judge(photo)}>
-            Redo
-          </Button>
-        )}
+        <Button variant="secondary" className="flex-1" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
+          {photo ? "Retake photo" : "📷 Photo"}
+        </Button>
+        <Button variant={est ? "secondary" : "primary"} className="flex-1" onClick={() => judge(photo)} disabled={busy !== null || (!note.trim() && !photo)}>
+          {busy === "photo" ? "Working out…" : est ? "Redo" : "Work it out"}
+        </Button>
       </div>
-      <Button variant={photo ? "secondary" : "primary"} className="w-full" onClick={() => fileRef.current?.click()} disabled={busy !== null}>
-        {photo ? "Retake photo" : "📷 Photo of my portion"}
-      </Button>
 
       <div className="rounded-xl border border-line p-3">
         <div className="flex items-center justify-between gap-3">
@@ -208,10 +208,10 @@ export function RecipePortion({ recipe: initial, eatenAt, onSave, onBack }: { re
         </p>
         {est && (
           <p className="mt-1 text-xs text-muted">
-            From the photo: {est.portion}. Confidence {est.confidence}.{est.note ? ` ${est.note}` : ""}
+            {photo ? "From the photo" : "From your words"}: {est.portion}. Confidence {est.confidence}.{est.note ? ` ${est.note}` : ""}
           </p>
         )}
-        {!photo && <p className="mt-1 text-xs text-muted">Take a photo and Claude sets this for you, or set it yourself.</p>}
+        {!est && <p className="mt-1 text-xs text-muted">Say how much or take a photo and Claude sets this, or use − and + yourself.</p>}
       </div>
 
       <div className="flex gap-2">

@@ -112,15 +112,15 @@ export async function analyseRecipe(input: { url?: string; text?: string } | nul
 }
 
 const PortionOut = z.object({
-  servings: z.number().describe("How many of the recipe's servings are in the photo, to one decimal (e.g. 0.8, 1.5)"),
+  servings: z.number().describe("How many of the recipe's servings were eaten, to one decimal (e.g. 0.8, 1.5)"),
   portion: z.string().describe("Short description of the portion, e.g. 'about 450 g, a heaped dinner plate'"),
   confidence: z.enum(["low", "medium", "high"]),
-  note: z.string().describe("One short sentence on the main visual cue or assumption. Empty if nothing useful."),
+  note: z.string().describe("One short sentence on the main cue or assumption. Empty if nothing useful."),
 });
 
-const PORTION_SYSTEM = `You estimate portion sizes from photos for a personal fitness app. The user cooked or bought a known recipe and photographed the portion they are about to eat. You know the recipe, how many servings it makes, the cooked weight of the whole batch and what one serving looks like. Work out how many servings are on the plate or in the bowl.
+const PORTION_SYSTEM = `You estimate portion sizes for a personal fitness app. The user cooked or bought a known recipe and either photographed the portion they are about to eat, described it in words ("one bowl full", "half the recipe", "a third of the tray"), or both. You know the recipe, how many servings it makes, the cooked weight of the whole batch and what one serving looks like. Work out how many servings are on the plate or in the bowl.
 
-Judge size from visual cues: plate or bowl diameter (Australian dinner plates are usually 26–28 cm, pasta bowls 20–23 cm), cutlery, hands, and the depth of food. Account for things on the plate that are not part of the recipe (rice, bread, salad) by mentioning them in the note instead of counting them. Photo portion estimates tend to undercount, so when torn between two sizes, choose the larger. If the user adds words such as "half the pot" or "had seconds", trust them over the photo. If the photo shows no food, return 1 serving with low confidence and say so in the note.`;
+Judge size from visual cues: plate or bowl diameter (Australian dinner plates are usually 26–28 cm, pasta bowls 20–23 cm), cutlery, hands, and the depth of food. Account for things on the plate that are not part of the recipe (rice, bread, salad) by mentioning them in the note instead of counting them. Photo portion estimates tend to undercount, so when torn between two sizes, choose the larger. If the user gives words such as "half the pot" or "had seconds", trust them over the photo. For words alone, turn fractions of the recipe directly into servings (half of a 4-serve recipe is 2), and turn everyday measures ("a bowl", "a plate", "a cup") into grams with typical Australian sizes (a full pasta bowl holds about 350–400 g of a dense dish like pasta, curry or stew; a dinner plate about 450 g) and compare with the batch weight. If the photo shows no food, return 1 serving with low confidence and say so in the note.`;
 
 /** Looks at a photo of a portion and says how many servings of the recipe it is. */
 export async function estimatePortion(input: { recipe?: Recipe; image?: string; note?: string } | null): Promise<Result<PortionEstimate>> {
@@ -129,8 +129,8 @@ export async function estimatePortion(input: { recipe?: Recipe; image?: string; 
   const image = input?.image?.replace(/^data:image\/\w+;base64,/, "");
   const note = (input?.note ?? "").slice(0, 500).trim();
   if (!r || !Array.isArray(r.ingredients) || !(r.servings > 0)) return { ok: false, status: 400, error: "Missing recipe" };
-  if (!image) return { ok: false, status: 400, error: "Add a photo of your portion" };
-  if (image.length > 6_000_000) return { ok: false, status: 413, error: "Photo is too large" };
+  if (!image && !note) return { ok: false, status: 400, error: "Describe your portion or add a photo" };
+  if (image && image.length > 6_000_000) return { ok: false, status: 413, error: "Photo is too large" };
 
   const about = [
     `Recipe: ${String(r.title).slice(0, 120)}`,
@@ -141,10 +141,9 @@ export async function estimatePortion(input: { recipe?: Recipe; image?: string; 
   ]
     .filter(Boolean)
     .join("\n");
-  const content: Anthropic.Beta.BetaContentBlockParam[] = [
-    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-    { type: "text", text: about },
-  ];
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (image) content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } });
+  content.push({ type: "text", text: image ? about : `${about}\nNo photo: work it out from the user's words alone.` });
   try {
     const res = await claude().beta.messages.parse({
       model: MODEL,
@@ -156,7 +155,7 @@ export async function estimatePortion(input: { recipe?: Recipe; image?: string; 
       messages: [{ role: "user", content }],
     });
     const out = res.parsed_output;
-    if (res.stop_reason === "refusal" || !out) return { ok: false, status: 422, error: "Couldn't judge that photo. Set the servings yourself." };
+    if (res.stop_reason === "refusal" || !out) return { ok: false, status: 422, error: "Couldn't work that out. Set the serves yourself." };
     return { ok: true, data: { ...out, servings: Math.min(20, Math.max(0.1, Math.round(out.servings * 10) / 10)) } };
   } catch (e) {
     return claudeError(e);
