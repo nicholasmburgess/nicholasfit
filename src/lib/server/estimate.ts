@@ -65,14 +65,19 @@ export async function estimateMeal(input: { description?: string; image?: string
       data: { items: est.items, kcal: sum("kcal"), protein: sum("protein"), carbs: sum("carbs"), fat: sum("fat"), confidence: est.confidence, note: est.note },
     };
   } catch (e) {
-    if (e instanceof Anthropic.APIError) {
-      const msg =
-        e.status === 401 ? "The Claude key was rejected. Check ANTHROPIC_API_KEY in Vercel." :
-        e.status === 429 ? "Too many requests right now. Try again in a minute." :
-        e.status === 400 && /credit|billing/i.test(e.message) ? "Your Claude account is out of credit." :
-        "Claude had a problem. Try again.";
-      return { ok: false, status: 502, error: msg };
-    }
-    return { ok: false, status: 500, error: "Something went wrong. Try again." };
+    return claudeError(e);
   }
+}
+
+/** Turns a failed Claude call into a message Nicholas can act on. */
+export function claudeError(e: unknown): { ok: false; status: number; error: string } {
+  if (e instanceof Anthropic.APIError) {
+    const msg =
+      e.status === 401 ? "The Claude key was rejected. Check ANTHROPIC_API_KEY in Vercel." :
+      e.status === 429 ? "Too many requests right now. Try again in a minute." :
+      e.status === 400 && /credit|billing/i.test(e.message) ? "Your Claude account is out of credit." :
+      "Claude had a problem. Try again.";
+    return { ok: false, status: 502, error: msg };
+  }
+  return { ok: false, status: 500, error: "Something went wrong. Try again." };
 }

@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { Button, Card } from "@/components/Card";
 import { resizePhoto } from "@/lib/image";
 import { forGrams, lookupBarcode, type Product } from "@/lib/off";
+import { RecipePortion, forgetRecipe, rememberRecipe, savedRecipes } from "@/components/RecipePortion";
+import { looksLikeUrl, normaliseUrl, perServing, type Recipe } from "@/lib/recipe";
 import { newId } from "@/lib/store";
 import type { Meal, MealItem } from "@/lib/types";
 
@@ -39,6 +41,40 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
   const [product, setProduct] = useState<Product | null>(null);
   const [unit, setUnit] = useState<"serving" | "g">("g");
   const [amount, setAmount] = useState("100");
+  const [recipe, setRecipe] = useState<Recipe | null>(null);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  // After a recipe site blocks the app, the text box takes a pasted ingredient list instead.
+  const [pasteRecipe, setPasteRecipe] = useState(false);
+  const isLink = looksLikeUrl(text);
+  // Recipe meals are listed under "Your recipes" (a new portion each time), so leave them out of one-tap repeats.
+  const repeats = recent.filter((m) => !recipes.some((r) => r.title.trim().toLowerCase() === m.description.trim().toLowerCase()));
+
+  useEffect(() => setRecipes(savedRecipes()), [recipe]);
+
+  async function readRecipe() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/recipe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(pasteRecipe ? { text } : { url: normaliseUrl(text) }),
+      });
+      const data = await res.json().catch(() => ({ error: "Unexpected response" }));
+      if (!res.ok) {
+        if (!pasteRecipe && res.status !== 401 && res.status !== 503) setPasteRecipe(true);
+        throw new Error(data.error ?? "Couldn't read that recipe");
+      }
+      rememberRecipe(data);
+      setRecipe(data);
+      setText("");
+      setPasteRecipe(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read that recipe");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function repeat(m: Meal) {
     setBusy(true);
@@ -168,7 +204,9 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
     <Card className="space-y-3">
       <h2 className="font-semibold">Log a meal</h2>
       {scanning && <BarcodeScanner onCode={scanned} onClose={() => setScanning(false)} />}
-      {product ? (
+      {recipe ? (
+        <RecipePortion key={recipe.id} recipe={recipe} eatenAt={eatenAt} onSave={onSave} onBack={() => setRecipe(null)} />
+      ) : product ? (
         <>
           <div>
             <p className="font-medium">{product.name}</p>
@@ -224,11 +262,19 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
-            rows={2}
-            placeholder="e.g. chicken burrito bowl and a flat white"
+            rows={pasteRecipe ? 5 : 2}
+            placeholder={pasteRecipe ? "Paste the recipe's ingredients and how many it serves" : "Describe it, or paste a recipe link"}
             className="w-full resize-none rounded-xl border border-line bg-card-2 px-3 py-2 text-base outline-none placeholder:text-muted focus:border-accent"
           />
-          {photo && (
+          {pasteRecipe && (
+            <p className="text-xs text-muted">
+              Copy the ingredient list from the recipe page and paste it above.{" "}
+              <button className="underline" onClick={() => { setPasteRecipe(false); setError(null); }}>
+                Cancel
+              </button>
+            </p>
+          )}
+          {photo && !isLink && !pasteRecipe && (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`data:image/jpeg;base64,${photo}`} alt="Meal photo" className="max-h-48 w-full rounded-xl object-cover" />
@@ -238,22 +284,53 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
             </div>
           )}
           <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => pickPhoto(e.target.files?.[0])} />
-          <div className="flex gap-2">
-            <Button variant="secondary" className="flex-1" onClick={() => fileRef.current?.click()} disabled={busy}>
-              {photo ? "Change photo" : "📷 Photo"}
-            </Button>
-            <Button variant="secondary" className="flex-1" onClick={() => setScanning(true)} disabled={busy}>
-              Barcode
-            </Button>
-            <Button className="flex-1" onClick={estimate} disabled={busy || (!text.trim() && !photo)}>
-              {busy ? "Estimating…" : "Estimate"}
-            </Button>
-          </div>
-          <p className="text-xs text-muted">A photo plus a few words (e.g. &quot;large serve, cooked in olive oil&quot;) gives the best estimate.</p>
-          {recent.length > 0 && (
+          {isLink || pasteRecipe ? (
+            <>
+              <Button className="w-full" onClick={readRecipe} disabled={busy || !text.trim()}>
+                {busy ? "Reading recipe…" : "Read recipe"}
+              </Button>
+              <p className="text-xs text-muted">Claude reads the ingredients and works out the whole recipe. Then take a photo of your portion.</p>
+            </>
+          ) : (
+            <>
+              <div className="flex gap-2">
+                <Button variant="secondary" className="flex-1" onClick={() => fileRef.current?.click()} disabled={busy}>
+                  {photo ? "Change photo" : "📷 Photo"}
+                </Button>
+                <Button variant="secondary" className="flex-1" onClick={() => setScanning(true)} disabled={busy}>
+                  Barcode
+                </Button>
+                <Button className="flex-1" onClick={estimate} disabled={busy || (!text.trim() && !photo)}>
+                  {busy ? "Estimating…" : "Estimate"}
+                </Button>
+              </div>
+              <p className="text-xs text-muted">A photo plus a few words (e.g. &quot;large serve, cooked in olive oil&quot;) gives the best estimate. Cooked from a recipe? Paste its link.</p>
+            </>
+          )}
+          {recipes.length > 0 && !pasteRecipe && (
+            <div className="space-y-1.5 border-t border-line pt-3">
+              <p className="text-xs font-medium text-muted">Your recipes. Tap for another portion.</p>
+              {recipes.slice(0, 4).map((r) => (
+                <div key={r.id} className="flex items-center gap-2">
+                  <button
+                    onClick={() => setRecipe(r)}
+                    disabled={busy}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl bg-card-2 px-3 py-2 text-left text-sm active:opacity-80 disabled:opacity-50"
+                  >
+                    <span className="truncate">{r.title}</span>
+                    <span className="shrink-0 tabular-nums text-muted">{perServing(r).kcal} kcal/serve</span>
+                  </button>
+                  <button aria-label={`Remove ${r.title}`} onClick={() => { forgetRecipe(r.id); setRecipes(savedRecipes()); }} className="px-1 text-muted">
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {repeats.length > 0 && (
             <div className="space-y-1.5 border-t border-line pt-3">
               <p className="text-xs font-medium text-muted">Eat it again? One tap logs it.</p>
-              {recent.map((m) => (
+              {repeats.map((m) => (
                 <button
                   key={m.id}
                   onClick={() => repeat(m)}
