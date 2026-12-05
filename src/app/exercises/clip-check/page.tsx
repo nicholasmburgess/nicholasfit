@@ -5,12 +5,13 @@ import { EXERCISES, getExercise } from "@/lib/exercises";
 import { ROUTINES } from "@/lib/routines";
 import { STRETCHES } from "@/lib/stretches";
 
-type Audit = { id: string; picked: string | null; searched: string[]; results: string[] } | { error: string };
+type Audit = { id: string; picked: string | null; url?: string | null; results: string[] } | { error: string };
 
 /**
  * A check page for the demo clips: for every exercise in the routines and every stretch, which
- * ExerciseDB clip the app would show (or "photos only"), and what ExerciseDB's search returned.
- * Each row is two to six ExerciseDB requests, so it only runs when you press Start.
+ * ExerciseDB clip the app would show (or "photos only"), playing it so you can check the move and
+ * equipment, and what ExerciseDB's search returned. Uses up to two ExerciseDB requests per row, so it
+ * only runs when you press Start.
  */
 export default function ClipCheckPage() {
   const ids = [
@@ -45,7 +46,7 @@ export default function ClipCheckPage() {
       const a = done[r.id];
       if (!a) return `${r.name} (${r.id}): not checked`;
       if ("error" in a) return `${r.name} (${r.id}): error ${a.error}`;
-      return `${r.name} (${r.id}): ${a.picked ?? "PHOTOS ONLY"} | searched: ${a.searched.join(" / ")} | results: ${a.results.join("; ")}`;
+      return `${r.name} (${r.id}): ${a.picked ?? "PHOTOS ONLY"} | results: ${a.results.join("; ")}`;
     })
     .join("\n");
 
@@ -79,7 +80,8 @@ export default function ClipCheckPage() {
               ) : (
                 <>
                   <div className={a.picked ? "text-[#0b4d34]" : "text-amber-600"}>{a.picked ? `Clip: ${a.picked}` : "Photos only"}</div>
-                  <div className="text-xs text-neutral-500">ExerciseDB found: {a.results.join("; ") || "nothing"}</div>
+                  {a.url && <video src={a.url} className="my-1 w-full max-w-sm rounded-lg bg-white" autoPlay muted loop playsInline />}
+                  {a.results.length > 0 && <div className="text-xs text-neutral-500">ExerciseDB found: {a.results.join("; ")}</div>}
                 </>
               )}
             </li>
