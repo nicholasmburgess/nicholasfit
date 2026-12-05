@@ -177,29 +177,3 @@ export function withRowPlan(w: Workout, history: Workout[], plan: Plan): Workout
     ),
   };
 }
-
-/**
- * Readiness before a harder row, using the same "two signs must agree" rule as the weekly coach:
- * last night's sleep under 6.5 h, resting heart rate 5+ bpm above the previous weeks, HRV more
- * than 15% below its 7-day average. Returns the signs that are off; two or more suggests an easy row.
- */
-export function readiness(days: { day: string; restingHr: number | null; hrvMs: number | null; sleepMin: number | null }[], today = new Date()) {
-  const p = (n: number) => String(n).padStart(2, "0");
-  const key = `${today.getFullYear()}-${p(today.getMonth() + 1)}-${p(today.getDate())}`;
-  const sorted = [...days].sort((a, b) => a.day.localeCompare(b.day));
-  const now = sorted.find((d) => d.day === key);
-  const before = sorted.filter((d) => d.day < key);
-  const avg = (v: (number | null)[]) => {
-    const x = v.filter((n): n is number => n != null);
-    return x.length >= 3 ? x.reduce((a, b) => a + b, 0) / x.length : null;
-  };
-  const signs: string[] = [];
-  if (now?.sleepMin != null && now.sleepMin < 390) signs.push(`slept ${Math.floor(now.sleepMin / 60)} h ${Math.round(now.sleepMin % 60)} min`);
-  const rhrBase = avg(before.slice(-21).map((d) => d.restingHr));
-  const rhr = now?.restingHr ?? before.at(-1)?.restingHr ?? null;
-  if (rhr != null && rhrBase != null && rhr >= rhrBase + 5) signs.push(`resting heart rate ${Math.round(rhr)} (usually ${Math.round(rhrBase)})`);
-  const hrvBase = avg(before.slice(-7).map((d) => d.hrvMs));
-  const hrv = now?.hrvMs ?? before.at(-1)?.hrvMs ?? null;
-  if (hrv != null && hrvBase != null && hrv < hrvBase * 0.85) signs.push(`HRV ${Math.round(hrv)} ms (7-day average ${Math.round(hrvBase)})`);
-  return { signs, suggestEasy: signs.length >= 2 };
-}

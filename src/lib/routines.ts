@@ -25,10 +25,12 @@ export const ROUTINES: Routine[] = [
   {
     key: "B",
     name: "Strength B",
-    summary: "Deadlift, shoulder press, pulldown, split squat, face pull",
+    summary: "Deadlift, incline bench, pulldown, split squat, face pull",
     items: [
       { exerciseId: "Barbell_Deadlift", target: t(3, 6, 8, 150) },
-      { exerciseId: "Dumbbell_Shoulder_Press", target: t(3, 8, 12, 90) },
+      // Incline bench (not a dumbbell shoulder press): chest was the least-trained muscle while shoulders got
+      // plenty from bench, face pulls and the press, and it frees one of the two dumbbell settings.
+      { exerciseId: "Barbell_Incline_Bench_Press_-_Medium_Grip", target: t(3, 6, 10, 120) },
       { exerciseId: "Wide-Grip_Lat_Pulldown", target: t(3, 10, 12, 90) },
       { exerciseId: "Split_Squat_with_Dumbbells", target: t(3, 8, 10, 90) },
       { exerciseId: "Face_Pull", target: t(3, 12, 15, 60) },

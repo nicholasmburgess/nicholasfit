@@ -9,13 +9,14 @@ import { hasNativeWorkout, openOnPhone, postNative } from "@/lib/native";
 import { planRoutines, type Plan } from "@/lib/plan";
 import { doneSetCount, nextRoutineKey } from "@/lib/progression";
 import { startWorkout } from "@/lib/start";
+import { usualMinutes } from "@/lib/stats";
 import type { Workout } from "@/lib/types";
 
 /**
  * Resume the workout in progress, or start the next one. `full` (Workout tab) also offers the other
  * routines and an empty workout; the compact version (Today) is a single Start button.
  */
-export function NextSession({ workouts, plan, full = false }: { workouts: Workout[]; plan: Plan; full?: boolean }) {
+export function NextSession({ workouts, plan, full = false, quiet = false }: { workouts: Workout[]; plan: Plan; full?: boolean; /** A small "lift anyway" card, for days that suit something else. */ quiet?: boolean }) {
   const router = useRouter();
   const [starting, setStarting] = useState<string | null>(null);
   const active = workouts.find((w) => !w.finishedAt);
@@ -56,11 +57,30 @@ export function NextSession({ workouts, plan, full = false }: { workouts: Workou
       </Card>
     );
 
+  if (quiet)
+    return (
+      <Card className="flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-sm text-muted">Or lift anyway</span>
+          <span className="block font-semibold">{next.name}</span>
+        </span>
+        <button
+          className="shrink-0 rounded-xl border border-accent px-4 py-2 text-sm font-semibold text-accent active:opacity-70 disabled:opacity-50"
+          onClick={() => start(next.key)}
+          disabled={!!starting}
+        >
+          {starting === next.key ? "Starting…" : "Start"}
+        </button>
+      </Card>
+    );
+
   return (
     <div className="rounded-3xl bg-hero p-5 text-hero-ink shadow-card">
       <p className="text-xs font-semibold uppercase tracking-wider opacity-75">Next session</p>
       <h2 className="mt-1 text-2xl font-bold">{next.name}</h2>
-      <p className="mb-4 mt-1 text-sm opacity-80">{next.summary} · about 45 min</p>
+      <p className="mb-4 mt-1 text-sm opacity-80">
+        {next.summary} · {usualMinutes(finished, next.key) != null ? `usually ${usualMinutes(finished, next.key)} min` : "about 45 min"}
+      </p>
       <button
         className="w-full rounded-xl bg-white py-3.5 text-base font-semibold text-[#0b4d34] active:opacity-80 disabled:opacity-60"
         onClick={() => start(next.key)}

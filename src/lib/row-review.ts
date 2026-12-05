@@ -1,5 +1,4 @@
 import { foodStore } from "./food-store";
-import { listHealthDays, recoverySummary } from "./health-store";
 import { planStore } from "./plan-store";
 import type { Plan } from "./plan";
 import { easyRange, maxHeartRate } from "./row";
@@ -28,7 +27,7 @@ export async function reviewRow(workout: Workout, history: Workout[], plan: Plan
   const session = getRowSession(piece?.session);
   if (!piece || !session) throw new Error("No guided row to review");
   const others = history.filter((w) => w.id !== workout.id);
-  const [profile, days] = await Promise.all([foodStore.getProfile().catch(() => null), listHealthDays(28).catch(() => [])]);
+  const profile = await foodStore.getProfile().catch(() => null);
   const coaching = plan.rowCoaching ?? emptyCoaching();
   const max = zonesMax(profile?.birthYear ?? null, coaching);
   const recent = harderRows(others)
@@ -43,7 +42,6 @@ export async function reviewRow(workout: Workout, history: Workout[], plan: Plan
       recent,
       easySplitS: easySplit(others),
       zones: max ? { maxHr: max, measured: coaching.measuredMaxHr != null, zone2: easyRange(max), zone4: [Math.round(max * 0.8), Math.round(max * 0.9)] } : null,
-      recovery: days.length ? recoverySummary(days) : null,
       harderRowsDone: harderRows(history).length,
       unlocked: fourByFourUnlocked(history, coaching),
     }),

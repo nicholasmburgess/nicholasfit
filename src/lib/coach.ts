@@ -11,6 +11,7 @@ export function coachSessions(workouts: Workout[], now = new Date()) {
     .map((w) => ({
       date: w.startedAt.slice(0, 10),
       routine: w.templateKey,
+      minutes: w.finishedAt ? Math.round((Date.parse(w.finishedAt) - Date.parse(w.startedAt)) / 60e3) : null,
       exercises: w.entries.map((e) => ({
         id: e.exerciseId,
         target: `${e.target.sets}x${e.target.repMin}-${e.target.repMax}`,

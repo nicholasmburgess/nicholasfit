@@ -11,6 +11,7 @@ import { foodError, foodStore } from "@/lib/food-store";
 import { SOURCES, currentWeight, dailyTargets, dayRange, dayTotals } from "@/lib/nutrition";
 import type { Checkin } from "@/lib/checkin";
 import { loadCheckin } from "@/lib/checkin-load";
+import { OffPlanToggle } from "@/components/OffPlanToggle";
 import { newId } from "@/lib/store";
 import type { Meal, Profile, WeightEntry } from "@/lib/types";
 
@@ -218,6 +219,8 @@ export default function FoodPage() {
           </ul>
         )}
       </section>
+
+      <OffPlanToggle day={start.toLocaleDateString("en-CA")} onChange={load} />
 
       {profile && weight && !editing && (
         <p className="text-center text-xs text-muted">

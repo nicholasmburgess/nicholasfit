@@ -29,14 +29,14 @@ Apply current evidence:
 - Even pacing matters more than one fast rep: a first rep well faster than the rest followed by a fade is a pacing mistake, not fitness. Say so kindly.
 - Heart rate lags effort by a minute or more, so on 1-minute reps the early reps rarely reach zone 4; judge by the later reps. On 4-minute and 6-minute pieces it should reach the target zone by the second half of each piece.
 - Heart rate coming down 20 or more beats in the easy minutes after a rep is a good sign of fitness; small drops late in the session are normal fatigue.
-- Heart-rate drift upward across reps at the same split, with sleep or resting heart rate worse than usual, points to fatigue: hold the target rather than progress.
+- Heart-rate drift upward across reps at the same split, with the later reps fading, points to fatigue: hold the target rather than progress.
 - The 4 x 4 (85 to 95% of max heart rate for four minutes, Helgerud 2007) is the hardest. Unlock it after at least three harder rows completed with steady pacing, or keep it unlocked if it already is.
 - One harder row a week, on a day without lifting, is enough alongside three strength sessions; more cardio intensity cuts into strength gains (Wilson 2012). Mention this only if their log shows more than one harder row in the past seven days.
 - The target split must stay within 8 seconds of what they actually averaged on the hard reps this time.
 
 Splits are seconds per 500 m (lower is faster). Write in plain, encouraging but factual Australian English. No jargon, no medical claims.`;
 
-/** POST { row, recent, easySplitS, zones, recovery, harderRowsDone, unlocked } -> review (nothing is saved here). */
+/** POST { row, recent, easySplitS, zones, harderRowsDone, unlocked } -> review (nothing is saved here). */
 export async function POST(req: Request) {
   if (!(await isSignedIn())) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "Claude needs ANTHROPIC_API_KEY in Vercel." }, { status: 503 });
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
       fallbacks: "default",
       system: SYSTEM,
       output_config: { effort: "medium", format: betaZodOutputFormat(Review) },
-      messages: [{ role: "user", content: `Here is the row I just finished, my recent harder rows (newest first), my easy-row split, my heart-rate zones and recent recovery data.\n\n${text}` }],
+      messages: [{ role: "user", content: `Here is the row I just finished, my recent harder rows (newest first), my easy-row split and my heart-rate zones.\n\n${text}` }],
     });
     if (res.stop_reason === "refusal" || !res.parsed_output) return NextResponse.json({ error: "Couldn't review this row. Try again later." }, { status: 422 });
     const out = res.parsed_output;

@@ -21,6 +21,20 @@ const WINDOW_DAYS = 21;
 const MIN_DAY_KCAL = 1000;
 const MIN_DAY_SHARE = 0.7;
 const MIN_LOGGED_DAYS = 10;
+/**
+ * The most the target moves in one week. Energy-balance estimates are noisy week to week (water, sodium, logging
+ * gaps), so adaptive apps smooth them; capping the step keeps one odd week (a holiday, a party) from cutting
+ * the target hard. Increases are allowed to move a bit faster than cuts, because eating too little is the
+ * riskier mistake for keeping muscle.
+ */
+const MAX_DOWN = 150;
+const MAX_UP = 250;
+/** Weeks of earlier check-ins replayed to apply the weekly cap (no stored state needed). */
+const CHAIN_WEEKS = 6;
+/** Three or more days in a row with nothing logged looks like time away: treated as off-plan. */
+const GAP_DAYS = 3;
+/** Weigh-ins on off-plan days and this many days after are left out of the trend (water and food bulk). */
+const OFF_PLAN_SETTLE_DAYS = 3;
 const MIN_WEIGH_INS = 6;
 
 export type Checkin =
@@ -35,6 +49,7 @@ export type Checkin =
       firstCheckin: Date;
       /** Days left out because they looked part-logged. */
       partialDays: number;
+      offPlanDays: number;
     }
   | {
       ready: true;
@@ -53,6 +68,14 @@ export type Checkin =
       waistCmPerWeek: number | null;
       advice: string;
       partialDays: number;
+      /** Off-plan days (marked, or 3+ days with nothing logged) left out of intake and the weight trend. */
+      offPlanDays: number;
+      /** What this week's numbers alone would set, before the weekly cap. */
+      rawKcal: number;
+      /** Last week's target, when there was a check-in. */
+      previousKcal: number | null;
+      /** Why the target moved less than the raw number: capped, or held because of off-plan days. */
+      limited: "capped" | "held" | null;
     };
 
 function slopePerDay(points: { t: number; kg: number }[]): number {
@@ -73,13 +96,70 @@ const round = (n: number, to: number) => Math.round(n / to) * to;
  * the same idea as adaptive-expenditure apps. Because it's calibrated against what you
  * log, consistent under-logging (photos tend to run low) is corrected automatically.
  */
-export function weeklyCheckin(
-  profile: Profile,
-  weights: WeightEntry[],
-  meals: Meal[],
-  opts: { dietStart?: string | null; waist?: Measurement[] } = {},
-  now = new Date(),
-): Checkin {
+type Opts = { dietStart?: string | null; waist?: Measurement[]; /** Days marked off-plan (YYYY-MM-DD). */ offPlan?: string[] };
+
+export function weeklyCheckin(profile: Profile, weights: WeightEntry[], meals: Meal[], opts: Opts = {}, now = new Date()): Checkin {
+  // Replay the last few weeks so each week's target moves at most MAX_DOWN / MAX_UP from the one before.
+  let prev: number | null = null;
+  let out: Checkin | null = null;
+  for (let k = CHAIN_WEEKS; k >= 0; k--) {
+    const at = new Date(now);
+    at.setDate(at.getDate() - 7 * k);
+    const c = rawCheckin(profile, weights, meals, opts, at);
+    if (!c.ready) {
+      if (k === 0) out = c;
+      continue;
+    }
+    const { hold, formulaKcal, ...rest } = c;
+    const base = prev ?? formulaKcal;
+    let kcal = Math.min(base + MAX_UP, Math.max(base - MAX_DOWN, rest.targets.kcal));
+    let limited: "capped" | "held" | null = kcal !== rest.targets.kcal ? "capped" : null;
+    if (hold && kcal < base) {
+      kcal = base;
+      limited = "held";
+    }
+    if (k === 0) {
+      const extra =
+        limited === "held"
+          ? " There were off-plan days lately, so your target hasn't come down this week: the scale needs a few days to settle."
+          : limited === "capped"
+            ? ` The target moves at most ${kcal < rest.targets.kcal ? MAX_UP : MAX_DOWN} kcal a week, so one unusual week can't swing it far.`
+            : "";
+      out = { ...rest, rawKcal: rest.targets.kcal, previousKcal: prev, limited, targets: { ...rest.targets, kcal }, advice: rest.advice + extra };
+    }
+    prev = kcal;
+  }
+  return out!;
+}
+
+/** Local YYYY-MM-DD. */
+const keyOf = (d: Date) => d.toLocaleDateString("en-CA");
+
+/** Off-plan days in [start, end): the ones marked, plus runs of GAP_DAYS or more with nothing logged. */
+function offPlanSet(meals: Meal[], marked: string[], start: Date, end: Date, firstMeal: number | null): Set<string> {
+  const set = new Set(marked);
+  const logged = new Set(meals.map((m) => dayKey(m.eatenAt)));
+  let run: string[] = [];
+  const flush = () => {
+    if (run.length >= GAP_DAYS) run.forEach((d) => set.add(d));
+    run = [];
+  };
+  for (const d = new Date(start); d < end; d.setDate(d.getDate() + 1)) {
+    const k = keyOf(d);
+    if (firstMeal != null && d.getTime() < firstMeal) continue;
+    if (logged.has(k)) flush();
+    else run.push(k);
+  }
+  // A run still open at the end of the window counts only once it's long enough.
+  flush();
+  return set;
+}
+
+type Raw =
+  | Extract<Checkin, { ready: false }>
+  | (Omit<Extract<Checkin, { ready: true }>, "rawKcal" | "previousKcal" | "limited"> & { formulaKcal: number; hold: boolean });
+
+function rawCheckin(profile: Profile, weights: WeightEntry[], meals: Meal[], opts: Opts, now: Date): Raw {
   const end = startOfWeek(now);
   const start = new Date(end);
   start.setDate(start.getDate() - WINDOW_DAYS);
@@ -91,14 +171,24 @@ export function weeklyCheckin(
     return t >= start.getTime() && t < end.getTime();
   };
 
+  const firstMeal = opts.dietStart ? Date.parse(opts.dietStart) : null;
+  const off = offPlanSet(meals.filter((m) => inWindow(m.eatenAt)), opts.offPlan ?? [], start, end, firstMeal);
+  // Weigh-ins on an off-plan day and the few days after carry extra water and food, so they'd fake a fat gain.
+  const offWeigh = new Set<string>();
+  for (const d of off) for (let i = 0; i <= OFF_PLAN_SETTLE_DAYS; i++) {
+    const x = new Date(`${d}T12:00:00`);
+    x.setDate(x.getDate() + i);
+    offWeigh.add(keyOf(x));
+  }
   const byDay = new Map<string, number>();
-  for (const m of meals.filter((m) => inWindow(m.eatenAt))) byDay.set(dayKey(m.eatenAt), (byDay.get(dayKey(m.eatenAt)) ?? 0) + m.kcal);
+  for (const m of meals.filter((m) => inWindow(m.eatenAt) && !off.has(dayKey(m.eatenAt)))) byDay.set(dayKey(m.eatenAt), (byDay.get(dayKey(m.eatenAt)) ?? 0) + m.kcal);
   const days = [...byDay.values()].filter((k) => k >= MIN_DAY_KCAL);
   const sorted = [...days].sort((a, b) => a - b);
   const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
   const logged = days.filter((k) => k >= median * MIN_DAY_SHARE);
   const partialDays = byDay.size - logged.length;
-  const ws = weights.filter((w) => inWindow(w.measuredAt));
+  const ws = weights.filter((w) => inWindow(w.measuredAt) && !offWeigh.has(dayKey(w.measuredAt)));
+  const offPlanDays = [...off].filter((d) => inWindow(`${d}T12:00:00`)).length;
 
   if (logged.length < MIN_LOGGED_DAYS || ws.length < MIN_WEIGH_INS) {
     const needDays = Math.max(0, MIN_LOGGED_DAYS - logged.length);
@@ -116,6 +206,7 @@ export function weeklyCheckin(
       settlingUntil: settled && settled > now ? settled : null,
       firstCheckin,
       partialDays,
+      offPlanDays,
     };
   }
 
@@ -165,13 +256,17 @@ export function weeklyCheckin(
     waistCmPerWeek,
     advice,
     partialDays,
+    offPlanDays,
+    formulaKcal: formula.kcal,
+    // Off-plan days in the last 10 days of the window: don't cut the target until the scale settles.
+    hold: [...off].some((d) => Date.parse(`${d}T12:00:00`) >= end.getTime() - 10 * 86400e3 && Date.parse(`${d}T12:00:00`) < end.getTime()),
   };
 }
 
-/** Meals needed for the check-in window. */
+/** Meals needed for the check-in window, plus the earlier weeks replayed for the weekly cap. */
 export function checkinRange(now = new Date()) {
   const end = startOfWeek(now);
   const start = new Date(end);
-  start.setDate(start.getDate() - WINDOW_DAYS);
+  start.setDate(start.getDate() - WINDOW_DAYS - 7 * CHAIN_WEEKS);
   return { start, end };
 }

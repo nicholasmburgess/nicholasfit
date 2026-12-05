@@ -1,11 +1,21 @@
 import { isAdjustable } from "./adjustable";
+import { atMax, snap, stepFrom } from "./equipment";
 import { getExercise } from "./exercises";
 import { formatMetres, workoutRows } from "./row";
 import type { Entry, Feel, SetLog, Target, Workout } from "./types";
 
 export type Suggestion = { weight: number | null; reps: number | null; hint: string };
 
-const round = (kg: number, step: number) => Math.max(0, Math.round(kg / step) * step);
+/** About 10% lighter, as a weight you can load, and always at least one step down. */
+function lighter(exerciseId: string, kg: number): number {
+  const w = snap(exerciseId, kg * 0.9);
+  return w < kg ? w : stepFrom(exerciseId, kg, -1);
+}
+
+/** "6.8 kg each" style text for hints. */
+export function kgText(exerciseId: string, kg: number): string {
+  return `${kg} kg${getExercise(exerciseId)?.load === "dumbbell" ? " each" : ""}`;
+}
 
 /** Most recent finished sessions of this exercise, newest first, with at least one completed set. */
 export function exerciseHistory(workouts: Workout[], exerciseId: string): { workout: Workout; sets: SetLog[] }[] {
@@ -51,9 +61,9 @@ export function suggest(workouts: Workout[], exerciseId: string, target: Target,
     if (unit === "minutes") return { weight: null, reps: target.repMin, hint: `Start with ${target.repMin} minutes at an easy pace` };
     if (unit === "seconds") return { weight: null, reps: target.repMin, hint: `Start with ${target.repMin}-second holds` };
     if (!ex || ex.increment === 0) return { weight: null, reps: target.repMin, hint: "First time: focus on form" };
-    const start = START_KG[exerciseId];
+    const start = START_KG[exerciseId] != null ? snap(exerciseId, START_KG[exerciseId]) : null;
     if (start != null)
-      return { weight: start, reps: target.repMin, hint: `First time: try ${start} kg${ex.load === "dumbbell" ? " each" : ""}. Go heavier on the next set if you could do 4 or more extra reps` };
+      return { weight: start, reps: target.repMin, hint: `First time: try ${kgText(exerciseId, start)}. Go heavier on the next set if you could do 4 or more extra reps` };
     return { weight: null, reps: target.repMin, hint: "First time: pick a weight you could lift for 3 or more extra reps" };
   }
 
@@ -71,9 +81,8 @@ export function suggest(workouts: Workout[], exerciseId: string, target: Target,
 
   // Back after a break: no jump on the first session back; after three weeks or more, ease in about 10% lighter.
   const daysOff = (now.getTime() - Date.parse(last.workout.startedAt)) / 86400e3;
-  const step = ex.load === "barbell" ? 2.5 : 1;
   if (daysOff >= LONG_BREAK_DAYS && weight > 0)
-    return { weight: round(weight * 0.9, step), reps: target.repMin, hint: `${Math.floor(daysOff)} days since last time: about 10% lighter to ease back in` };
+    return { weight: lighter(exerciseId, weight), reps: target.repMin, hint: `${Math.floor(daysOff)} days since last time: about 10% lighter to ease back in` };
   if (daysOff >= BREAK_DAYS)
     return { weight, reps: Math.min(target.repMax, Math.max(target.repMin, minReps)), hint: `${Math.floor(daysOff)} days since last time: same weight and reps to get back into it` };
 
@@ -92,19 +101,39 @@ export function suggest(workouts: Workout[], exerciseId: string, target: Target,
     if (hitTop && topSets.at(-1)?.feel === "hard" && !prevAtTop) {
       return { weight, reps: target.repMax, hint: `Same weight: you hit ${target.repMax} but the last set was a grind. Do it again with a rep or two left, then it goes up` };
     }
-    // While still finding a working weight (first few sessions), an easy top-of-range session earns a double step.
-    const calibrating = hitTop && history.length <= 3 && topSets.at(-1)?.feel === "easy";
-    const up = calibrating ? ex.increment * 2 : ex.increment;
+    // Already at the heaviest setting of the adjustable set or the stack: build reps instead (the weekly coach
+    // moves goblet squat on to the barbell from here).
+    if (atMax(exerciseId, weight))
+      return { weight, reps: target.repMax, hint: `${kgText(exerciseId, weight)} is your heaviest setting: keep it, slow the lowering to 3 seconds and aim for ${target.repMax}` };
+    // Still finding a working weight (first few sessions), or every set easy with reps at the top of the range
+    // (counting "Did more" reps): one step at a time would take weeks of easy sets, so jump further.
+    const finding = history.length <= 4;
+    const easyTop = allEasy && Math.max(...doneSets.map((x) => x.reps ?? 0)) >= target.repMax;
+    const steps = allEasy && finding && easyTop ? 3 : (allEasy && (finding || easyTop)) || (hitTop && finding && topSets.at(-1)?.feel === "easy") ? 2 : 1;
+    // Bigger jumps scale with the weight (about +15% or +25%) so light dumbbells don't double; always at least one step.
+    const next = steps === 1 ? stepFrom(exerciseId, weight, 1) : Math.max(stepFrom(exerciseId, weight, 1), snap(exerciseId, weight * (steps === 3 ? 1.25 : 1.15)));
+    const up = Math.round((next - weight) * 10) / 10;
     const each = ex.load === "dumbbell" ? " each" : "";
     return {
-      weight: weight + up,
+      weight: next,
       reps: target.repMin,
-      hint: calibrating
-        ? `Up ${up} kg${each}: still finding your weight and the last set felt easy`
-        : hitTop
-          ? `Up ${up} kg${each}: all sets hit ${target.repMax} last time`
-          : `Up ${up} kg${each}: every set felt easy last time`,
+      hint:
+        steps > 1 && finding
+          ? `Up ${up} kg${each} to ${kgText(exerciseId, next)}: still finding your weight and it felt easy`
+          : steps > 1
+            ? `Up ${up} kg${each} to ${kgText(exerciseId, next)}: every set was easy, even at ${target.repMax}+ reps`
+            : hitTop
+              ? `Up ${up} kg${each} to ${kgText(exerciseId, next)}: all sets hit ${target.repMax} last time`
+              : `Up ${up} kg${each} to ${kgText(exerciseId, next)}: every set felt easy last time`,
     };
+  }
+
+  // Far too heavy: most sets 3 or more reps short of the range (a jump that overshot, or a bad day on a new lift).
+  // Waiting three sessions for the stall rule would mean weeks of grinding, so come down a step now.
+  const wayShort = topSets.filter((x) => (x.reps ?? 0) <= target.repMin - 3).length;
+  if (weight > 0 && (last.sets[0]?.weight ?? 0) === weight && wayShort * 2 > topSets.length) {
+    const down = lighter(exerciseId, weight);
+    return { weight: down, reps: target.repMin, hint: `Down to ${kgText(exerciseId, down)}: last time was well short of ${target.repMin} reps` };
   }
 
   // Plateau: three sessions in a row at this weight that started at it (not bumped up mid-workout) where most
@@ -122,7 +151,7 @@ export function suggest(workouts: Workout[], exerciseId: string, target: Target,
     return !older || total(at) <= total(older.sets);
   };
   if (weight > 0 && stalledAt(0) && stalledAt(1) && stalledAt(2)) {
-    return { weight: round(weight * 0.9, step), reps: target.repMin, hint: "Stuck for 3 sessions: dropped about 10% to build back up with good form" };
+    return { weight: lighter(exerciseId, weight), reps: target.repMin, hint: "Stuck for 3 sessions: dropped about 10% to build back up with good form" };
   }
   if (stalledAt(0) && stalledAt(1)) {
     const reps = target.repMin;
@@ -209,13 +238,14 @@ export function applyFeel(entry: Entry, si: number, feel: Feel): Entry {
     return { ...entry, sets, hint };
   }
   // Mid-workout changes are small: a 5 kg jump on a deadlift between sets is too much.
-  const inc = ex.load === "barbell" ? Math.min(ex.increment, 2.5) : ex.increment;
-  let delta = 0;
-  if (feel === "easy") delta = inc;
-  else if (reps < entry.target.repMin) delta = -inc;
-  if (delta === 0) return { ...entry, sets };
+  let dir = 0;
+  if (feel === "easy") dir = 1;
+  else if (reps < entry.target.repMin) dir = -1;
+  if (dir === 0) return { ...entry, sets };
   const from = s.weight;
-  const to = Math.max(0, from + delta);
+  const to = ex.load === "barbell" ? snap(entry.exerciseId, Math.max(0, from + dir * Math.min(ex.increment, 2.5))) : stepFrom(entry.exerciseId, from, dir);
+  const delta = to - from;
+  if (delta === 0) return { ...entry, sets };
   for (let j = si + 1; j < sets.length; j++) if (!sets[j].done && sets[j].weight === from) sets[j] = { ...sets[j], weight: to };
   const unit = ex.load === "dumbbell" ? " each" : "";
   return { ...entry, sets, hint: delta > 0 ? `Felt easy: next sets up to ${to} kg${unit}` : `Felt hard: next sets down to ${to} kg${unit}` };

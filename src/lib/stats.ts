@@ -81,3 +81,18 @@ export function recentRecords(workouts: Workout[], limit = 6) {
   }
   return out.slice(0, limit);
 }
+
+/** Typical minutes for a routine: median of its last 4 finished sessions (null until there are 2). */
+export function usualMinutes(workouts: Workout[], routineKey: string): number | null {
+  const mins = workouts
+    .filter((w) => w.finishedAt && w.templateKey === routineKey)
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .slice(0, 4)
+    .map((w) => (Date.parse(w.finishedAt!) - Date.parse(w.startedAt)) / 60e3)
+    // Leave out sessions left open for hours or closed straight away.
+    .filter((m) => m >= 10 && m <= 150)
+    .sort((a, b) => a - b);
+  if (mins.length < 2) return null;
+  const mid = Math.floor(mins.length / 2);
+  return Math.round(mins.length % 2 ? mins[mid] : (mins[mid - 1] + mins[mid]) / 2);
+}

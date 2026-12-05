@@ -19,9 +19,26 @@ export type Recipe = {
   totalWeightG: number;
   confidence: "low" | "medium" | "high";
   note: string;
+  /** Last saved or edited, for syncing between devices. */
+  updatedAt?: string;
 };
 
-export type PortionEstimate = { servings: number; portion: string; confidence: "low" | "medium" | "high"; note: string };
+/** Food on the plate that isn't part of the recipe (rice, bread, salad), estimated from the photo or your words. */
+export type Side = { name: string; portion: string; kcal: number; protein: number; carbs: number; fat: number };
+
+export type PortionEstimate = { servings: number; portion: string; confidence: "low" | "medium" | "high"; note: string; sides?: Side[] };
+
+/** First number in an amount like "500 g" or "1.5 cups (375 ml)", or null. */
+export function amountNumber(amount: string): number | null {
+  const m = amount.trim().match(/^(\d+(?:\.\d+)?)/);
+  return m ? Number(m[1]) : null;
+}
+
+/** Recipe totals re-added from its ingredients (after an ingredient was changed or removed). */
+export function totalOf(ingredients: RecipeIngredient[]): Macros {
+  const sum = (k: keyof Macros) => ingredients.reduce((s, i) => s + i[k], 0);
+  return { kcal: Math.round(sum("kcal")), protein: Math.round(sum("protein") * 10) / 10, carbs: Math.round(sum("carbs") * 10) / 10, fat: Math.round(sum("fat") * 10) / 10 };
+}
 
 export function perServing(r: Recipe): Macros {
   return scale(r.total, 1 / r.servings);

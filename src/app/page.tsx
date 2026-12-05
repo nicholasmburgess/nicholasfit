@@ -7,6 +7,7 @@ import { Button } from "@/components/Card";
 import { CoachCard } from "@/components/CoachCard";
 import { FoodToday } from "@/components/FoodToday";
 import { NextSession } from "@/components/NextSession";
+import { WeekCard } from "@/components/WeekCard";
 import { type Plan } from "@/lib/plan";
 import { planStore } from "@/lib/plan-store";
 import { hasSupabase } from "@/lib/supabase/config";
@@ -37,7 +38,11 @@ export default function Home() {
 
       {error && <p className="rounded-lg bg-danger/10 p-3 text-sm text-danger">{error}</p>}
 
-      <NextSession workouts={workouts} plan={plan} />
+      {active ? (
+        <NextSession workouts={workouts} plan={plan} />
+      ) : (
+        <WeekCard workouts={workouts} lift={(quiet) => <NextSession workouts={workouts} plan={plan} quiet={quiet} />} />
+      )}
 
       {!active && <CoachCard workouts={workouts} plan={plan} onPlan={setPlan} />}
 

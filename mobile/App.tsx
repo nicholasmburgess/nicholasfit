@@ -19,6 +19,7 @@ import { expiresAt } from "./src/expiry";
 import { scheduleReminders } from "./src/reminders";
 import type { ReminderContext, ReminderSettings } from "@/lib/reminders";
 import { buildWorkout } from "@/lib/new-workout";
+import { setEquipment } from "@/lib/equipment";
 import { staleFinish } from "@/lib/stale";
 import { DEFAULT_PLAN, planRoutines } from "@/lib/plan";
 import { nextRoutineKey } from "@/lib/progression";
@@ -132,6 +133,7 @@ function Shell() {
   const openWorkout = useCallback(
     async (w: Workout) => {
       const snap = await getSnapshot();
+      setEquipment(snap?.plan.equipment);
       setOpen({ workout: w, history: (snap?.history ?? []).filter((x) => x.id !== w.id), maxHr: zonesMax(snap?.birthYear ?? null, snap?.plan.rowCoaching) });
       startHr();
     },
