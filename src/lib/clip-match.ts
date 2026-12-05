@@ -1,157 +1,86 @@
 import type { Exercise, LoadType } from "./exercises";
-import type { Stretch } from "./stretches";
 
 /**
  * Decides which ExerciseDB clip, if any, may be shown for one of our exercises or stretches.
  *
- * ExerciseDB's search is fuzzy, so its first result is often a different move or the wrong
- * equipment (a band or machine version, standing instead of seated, incline instead of flat).
- * Every exercise therefore has a rule: what to search for, words the clip's name must contain and
- * words it must not. A clip is only shown if its name passes; otherwise the app shows our own
- * photos, which always match. A missing clip is better than a wrong one.
+ * ExerciseDB's search is fuzzy, so its first result is often a different move. And the library we
+ * can reach is small, with names that usually leave the equipment out ("Bench Press", "Goblet
+ * Squat"). So the exercises in our routines and the stretches each point to one exact clip name,
+ * picked by hand from what the library holds (see /exercises/clip-check). Anything without a clip
+ * shows our own photos, which always match. A missing clip is better than a wrong one.
  */
-export type ClipRule = {
-  /** Search terms to try, in order. */
-  search: string[];
-  /** Every pattern must match the clip's name. */
-  must: RegExp[];
-  /** No pattern may match the clip's name. */
-  never: RegExp[];
+export const CLIPS: Record<string, string> = {
+  // Lifts
+  Goblet_Squat: "Goblet Squat",
+  "Barbell_Bench_Press_-_Medium_Grip": "Bench Press",
+  Romanian_Deadlift: "Romanian Deadlift",
+  "One-Arm_Dumbbell_Row": "Dumbbell One Arm Bent-over Row",
+  Barbell_Hip_Thrust: "Hip Thrusts",
+  Dumbbell_Shoulder_Press: "Seated Shoulder Press",
+  Hammer_Curls: "Hammer Curl",
+  Side_Lateral_Raise: "Lateral Raise",
+  Plank: "Front Plank",
+  Pushups: "Push-up",
+  // Stretches and warm-up drills
+  Seated_Floor_Hamstring_Stretch: "Seated Single Leg Hamstring Stretch",
+  Calf_Stretch_Hands_Against_Wall: "Calf Stretch With Hands Against Wall",
+  Arm_Circles: "Circles Arm",
 };
 
-const EQUIPMENT: Record<string, RegExp> = {
-  barbell: /\bbarbell\b|\bolympic bar\b/,
-  dumbbell: /\bdumbbells?\b/,
-  cable: /\bcable\b|\bpulley\b/,
-  kettlebell: /\bkettlebells?\b/,
-};
-/** Gear we don't have (or a different bar), so a clip using it is never right for us. */
-const OTHER_GEAR = /\bsmith\b|\bez[- ]?(bar|curl)?\b|\blever\b|\bmachine\b|\bsled\b|\bbands?\b|\bresistance\b|\btrx\b|\bsuspension\b|\bstability ball\b|\bexercise ball\b|\bswiss ball\b|\bbosu\b|\bmedicine ball\b|\bsandbag\b|\btrap bar\b|\blandmine\b|\bweighted\b|\bassisted\b|\bplate\b|\brope climb\b|\broller\b|\bfoam\b/;
+/** How to look a clip up: the term to search for, and whether a result's name is the right clip. */
+export type ClipRule = { search: string; fits: (clipName: string) => boolean };
 
-/** Words that change the move enough that a clip must agree with us on them. */
-const VARIANTS: [RegExp, RegExp][] = [
-  [/\bseated\b|\bsitting\b/, /\bseated\b|\bsitting\b/],
-  [/\bincline\b/, /\bincline\b/],
-  [/\bdecline\b/, /\bdecline\b/],
-  [/\blying\b|\bprone\b|\bsupine\b/, /\blying\b|\bprone\b|\bsupine\b/],
-  [/\bkneeling\b/, /\bkneeling\b/],
-  [/\bone[- ]arm\b|\bsingle[- ]arm\b|\bone arm\b/, /\bone[- ]arm\b|\bsingle[- ]arm\b/],
-  [/\bone[- ]leg(ged)?\b|\bsingle[- ]leg\b/, /\bone[- ]leg(ged)?\b|\bsingle[- ]leg\b/],
-  [/\bclose[- ]grip\b|\bnarrow\b/, /\bclose[- ]grip\b|\bnarrow\b/],
-  [/\bwide[- ]grip\b/, /\bwide[- ]grip\b/],
-  [/\breverse\b/, /\breverse\b/],
-  [/\bjump(ing)?\b/, /\bjump(ing)?\b/],
-];
-
-const FILLER = new Set(["with", "the", "on", "a", "an", "of", "to", "and", "or", "in", "medium", "attachment", "standing", "seated", "sitting", "lying", "kneeling", "incline", "decline", "one", "single", "arm", "two", "both", "grip", "close", "wide", "narrow", "barbell", "dumbbell", "dumbbells", "cable", "kettlebell", "kettlebells", "db", "bb", "biceps", "bicep", "bodyweight", "body", "exercise", "position", "positions", "hand"]);
-
-/** Lower case, punctuation turned into spaces, so "Push-Up" reads "push up". */
+/** Lower case, punctuation turned into spaces, plural "s" dropped: "Push-ups" reads "push up". */
 export function norm(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-}
-
-/** Matches a word anywhere, ignoring spaces and a plural "s": "pushup" finds "push-ups", "curls" finds "curl". */
-function word(w: string): RegExp {
-  const stem = w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
-  return new RegExp(stem.split("").join("\\s?"));
-}
-
-/** Words of a name that must also appear in the clip's name. */
-function coreWords(name: string): RegExp[] {
-  return norm(name)
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
     .split(" ")
-    .filter((w) => w && !FILLER.has(w) && !/^\d+$/.test(w))
-    .map(word);
+    .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+    .join(" ");
 }
 
-function equipmentRules(load: LoadType): { must: RegExp[]; never: RegExp[] } {
-  const others = Object.entries(EQUIPMENT).filter(([k]) => k !== load).map(([, r]) => r);
-  if (load in EQUIPMENT) return { must: [EQUIPMENT[load]], never: [...others, OTHER_GEAR] };
-  // The rower is a machine: its own rule says which clips fit.
-  if (load === "machine") return { must: [], never: others };
-  // Body weight: no added load of any kind.
-  return { must: [], never: [...others, OTHER_GEAR] };
+const GEAR_WORDS: Record<string, RegExp> = {
+  barbell: /\bbarbell\b/,
+  dumbbell: /\bdumbbell\b|\bdb\b/,
+  cable: /\bcable\b/,
+  kettlebell: /\bkettlebell\b/,
+};
+/** Gear we don't own, or "with towel" home versions: never right for us. */
+const OTHER_GEAR = /\bsmith\b|\bez\b|\blever\b|\bmachine\b|\bsled\b|\bband\b|\btrx\b|\bsuspension\b|\bsuspended\b|\bball\b|\bbosu\b|\btowel\b|\bchair\b|\bweighted\b|\bassisted\b/;
+
+/** A name without its equipment words, so "Dumbbell Hammer Curls" and "Hammer Curl" compare equal. */
+function movement(name: string): string {
+  let n = norm(name);
+  for (const r of Object.values(GEAR_WORDS)) n = n.replace(new RegExp(r.source, "g"), " ");
+  return n.replace(/\bbody only\b|\bbodyweight\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Our name says seated and theirs says standing, or theirs says incline and ours doesn't, and so on. */
-function variantRules(name: string): { must: RegExp[]; never: RegExp[] } {
-  const n = norm(name);
-  const must: RegExp[] = [];
-  const never: RegExp[] = [];
-  for (const [ours, theirs] of VARIANTS) (ours.test(n) ? must : never).push(theirs);
-  // Seated for us means a standing clip is wrong. ("Standing" for us needs no word: it's the default.)
-  if (/\bseated\b|\bsitting\b/.test(n)) never.push(/\bstanding\b/);
-  return { must, never };
+function exact(clip: string): ClipRule {
+  return { search: clip, fits: (n) => norm(n) === norm(clip) };
 }
 
 /**
- * Hand-checked rules for the exercises in our routines, written against ExerciseDB's own naming
- * ("dumbbell seated shoulder press", "cable seated row" and so on).
+ * The rule for a lifting exercise. Routine exercises use their hand-picked clip, or none. The
+ * coach's extra exercises accept only a clip with the same movement name, and none that names
+ * different equipment.
  */
-const RULES: Record<string, Partial<ClipRule>> = {
-  Goblet_Squat: { search: ["kettlebell goblet squat", "goblet squat"], must: [/goblet/, /squat/] },
-  Barbell_Squat: { search: ["barbell full squat", "barbell squat"], must: [/squat/], never: [/front|overhead|split|box|jump|zercher|hack|sumo|bench|pause|narrow|wide|lunge|one leg|pistol|bulgarian/] },
-  "Barbell_Bench_Press_-_Medium_Grip": { search: ["barbell bench press"], must: [/bench press/], never: [/close|wide|reverse|incline|decline|guillotine|floor|board|pin|paused|one arm|lying triceps/] },
-  Dumbbell_Bench_Press: { search: ["dumbbell bench press"], must: [/bench press|\bpress\b/], never: [/incline|decline|close|neutral|hammer|one arm|single|alternat|reverse|fly|floor/] },
-  Incline_Dumbbell_Press: { search: ["dumbbell incline bench press", "dumbbell incline press"], must: [/incline/, /press/], never: [/close|neutral|hammer|one arm|single|alternat|reverse|fly|twist|shoulder/] },
-  Seated_Cable_Rows: { search: ["cable seated row", "seated cable row"], must: [/seated|sitting/, /\brow\b/], never: [/one arm|single|wide|rope|high|upright|rear delt|shrug/] },
-  "One-Arm_Dumbbell_Row": { search: ["dumbbell one arm bent over row", "dumbbell one arm row"], must: [/one arm|single arm/, /\brow\b/], never: [/upright|incline|kneeling|rear delt|seated|lying/] },
-  Romanian_Deadlift: { search: ["barbell romanian deadlift"], must: [/romanian/, /deadlift/], never: [/single|one leg|sumo|deficit/] },
-  Barbell_Deadlift: { search: ["barbell deadlift"], must: [/deadlift/], never: [/romanian|stiff|straight leg|sumo|deficit|rack|single|one leg|snatch|jefferson|suitcase|clean|trap/] },
-  Barbell_Hip_Thrust: { search: ["barbell hip thrust", "barbell glute bridge"], must: [/hip thrust|glute bridge/], never: [/single|one leg|march|frog/] },
-  Dumbbell_Shoulder_Press: { search: ["dumbbell seated shoulder press", "dumbbell seated press"], must: [/seated|sitting/, /press/], never: [/arnold|neutral|one arm|single|alternat|behind|front raise|calf|triceps|curl|bench press/] },
-  "Wide-Grip_Lat_Pulldown": { search: ["cable lat pulldown", "cable wide grip lat pulldown", "lat pulldown"], must: [/pull\s?down/], never: [/close|narrow|reverse|underhand|v bar|kneeling|one arm|single|straight arm|behind|rope|half|band/] },
-  "Close-Grip_Front_Lat_Pulldown": { search: ["cable close grip front lat pulldown", "cable close grip pulldown", "v bar pulldown"], must: [/pull\s?down/, /close|narrow|v bar/], never: [/kneeling|one arm|single|straight arm|behind|rope|reverse|underhand/] },
-  Split_Squat_with_Dumbbells: { search: ["dumbbell split squat"], must: [/split squat/], never: [/bulgarian|rear foot|elevated|single leg|jump|front foot|side|lateral/] },
-  Face_Pull: { search: ["cable face pull", "face pull"], must: [/face pull|rear delt row.*rope|rope.*rear delt row/], never: [/kneeling|seated|lying/] },
-  "One-Arm_Kettlebell_Swings": { search: ["kettlebell swing", "kettlebell two arm swing"], must: [/swing/], never: [/one arm|single|alternat|american|overhead|figure|split|hand to hand/] },
-  "Triceps_Pushdown_-_Rope_Attachment": { search: ["cable pushdown with rope attachment", "cable rope pushdown", "triceps rope pushdown"], must: [/push\s?down/, /rope/], never: [/one arm|single|kneeling|reverse|overhead|incline/] },
-  Hammer_Curls: { search: ["dumbbell hammer curl"], must: [/hammer/, /curl/], never: [/incline|preacher|cross|seated|one arm|single|alternat|concentration|rope|spider/] },
-  Dumbbell_Bicep_Curl: { search: ["dumbbell biceps curl", "dumbbell curl"], must: [/curl/], never: [/hammer|incline|preacher|concentration|seated|zottman|spider|drag|reverse|wrist|cross|one arm|single|lying|prone|leg|tricep|21/] },
-  Plank: { search: ["front plank", "plank"], must: [/plank/], never: [/side|twist|reach|jack|walk|up down|shoulder tap|knee|rotation|leg raise|arm raise|kick|crawl|push|ball/] },
-  Dead_Bug: { search: ["dead bug"], must: [/dead\s?bug/], never: [] },
-  Pallof_Press: { search: ["cable pallof press", "pallof press"], must: [/pallof/], never: [/rotation|twist|kneeling|half|overhead/] },
-  Seated_Barbell_Military_Press: { search: ["barbell seated overhead press", "barbell seated military press", "barbell seated shoulder press"], must: [/seated|sitting/, /press/], never: [/behind|neck|calf|close|wide|bradford|bench press|triceps|good morning|twist/] },
-  "Barbell_Incline_Bench_Press_-_Medium_Grip": { search: ["barbell incline bench press"], must: [/incline/, /press/], never: [/close|wide|reverse|shoulder raise|triceps|row|curl/] },
-  Side_Lateral_Raise: { search: ["dumbbell lateral raise", "dumbbell side lateral raise"], must: [/lateral raise|side raise|lateral/], never: [/rear|front|incline|lying|bent|seated|one arm|single|leaning|cable|w press|to front|y raise|power/] },
-  Cable_Seated_Lateral_Raise: { search: ["cable lateral raise", "cable one arm lateral raise"], must: [/lateral|side raise|deltoid raise/], never: [/rear|front|bent|lying|incline|cross/] },
-  Cable_Rear_Delt_Fly: { search: ["cable rear delt fly", "cable reverse fly", "cable standing rear delt fly"], must: [/rear delt|reverse fl(y|ie)/, /fl(y|ie)|raise/], never: [/seated|lying|incline|kneeling|row|bent/] },
-  Pushups: { search: ["push up", "push-up"], must: [/^push\s?ups?$/], never: [] },
-  Rowing_Stationary: { search: ["rowing machine", "rower", "ergometer row"], must: [/rowing machine|rower|ergometer|row erg|indoor row/], never: [/band|cable|dumbbell|barbell|kettlebell|upright|bent|seated cable/] },
-};
-
-/** The rule for a lifting exercise: the hand-checked one, else one built from its name and equipment. */
-export function exerciseRule(ex: Exercise): ClipRule {
-  const gear = equipmentRules(ex.load);
-  const own = RULES[ex.id];
-  if (own) return { search: own.search ?? [ex.name], must: [...gear.must, ...(own.must ?? [])], never: [...gear.never, ...(own.never ?? [])] };
-  const v = variantRules(ex.name);
+export function exerciseRule(ex: Exercise, core: boolean): ClipRule | null {
+  if (CLIPS[ex.id]) return exact(CLIPS[ex.id]);
+  if (core) return null;
+  const others = Object.entries(GEAR_WORDS).filter(([k]) => k !== (ex.load as LoadType)).map(([, r]) => r);
+  const want = movement(ex.name);
   return {
-    search: [ex.name],
-    must: [...gear.must, ...v.must, ...coreWords(ex.name)],
-    never: [...gear.never, ...v.never],
+    search: ex.name,
+    fits: (n) => {
+      const m = norm(n);
+      return movement(n) === want && !OTHER_GEAR.test(m) && !others.some((r) => r.test(m));
+    },
   };
 }
 
-/**
- * The rule for a stretch or warm-up drill: every key word of the search term must be in the clip's
- * name, or the stretch's own pattern must match it.
- */
-export function stretchRule(s: Stretch): ClipRule {
-  const term = s.videoSearch ?? s.name;
-  const must = s.videoMatch ? [new RegExp(s.videoMatch.source, s.videoMatch.flags.replace("g", ""))] : coreWords(term.replace(/\bstretch(es)?\b/gi, ""));
-  // A held stretch's clip must itself be a stretch, unless the stretch names its clip exactly.
-  if (s.kind === "hold" && !s.videoMatch) must.push(/stretch|pose/);
-  return { search: [term], must, never: [OTHER_GEAR, EQUIPMENT.barbell, EQUIPMENT.dumbbell, EQUIPMENT.cable, EQUIPMENT.kettlebell] };
-}
-
-/** Whether a clip's name passes a rule. */
-export function clipFits(rule: ClipRule, clipName: string): boolean {
-  const n = norm(clipName);
-  return rule.must.every((r) => r.test(n)) && !rule.never.some((r) => r.test(n));
-}
-
-/** Of the search results, the passing clip with the plainest (shortest) name, or none. */
-export function pickClip<T extends { name: string }>(rule: ClipRule, results: T[]): T | undefined {
-  return results.filter((h) => clipFits(rule, h.name)).sort((a, b) => a.name.length - b.name.length)[0];
+/** The rule for a stretch or drill: its hand-picked clip, or none. */
+export function stretchRule(id: string): ClipRule | null {
+  return CLIPS[id] ? exact(CLIPS[id]) : null;
 }

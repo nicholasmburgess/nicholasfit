@@ -1,8 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { getExercise } from "@/lib/exercises";
+import { EXERCISES, getExercise } from "@/lib/exercises";
 import { isSignedIn } from "@/lib/server/auth";
-import { type ClipRule, exerciseRule, pickClip, stretchRule } from "@/lib/clip-match";
+import { exerciseRule, stretchRule } from "@/lib/clip-match";
 import { getStretch } from "@/lib/stretches";
 import { SUPABASE_ANON_KEY, SUPABASE_URL, hasSupabase } from "@/lib/supabase/config";
 
@@ -48,25 +48,20 @@ export async function GET(req: Request) {
   const stretch = ex ? undefined : getStretch(id);
   if (!ex && !stretch) return NextResponse.json({ error: "Unknown exercise" }, { status: 404, headers: noStore });
 
-  const rule: ClipRule = ex ? exerciseRule(ex) : stretchRule(stretch!);
+  const rule = ex ? exerciseRule(ex, EXERCISES.some((e) => e.id === id)) : stretchRule(id);
   const audit = new URL(req.url).searchParams.has("audit");
+  // No clip chosen for this one: show the photos, and spend no ExerciseDB request on it.
+  if (!rule) return NextResponse.json(audit ? { id, picked: null, results: [] } : { video: null }, { headers: noStore });
 
   try {
-    // Try each search term until one gives a clip whose name passes the rule. Never fall back to
-    // "the first result": a wrong clip is worse than our own photos.
-    const seen: string[] = [];
-    let hit: { exerciseId: string; name: string } | undefined;
-    for (const term of rule.search) {
-      const found = await edb<Search>(`/api/v1/exercises/search?search=${encodeURIComponent(term)}`, key);
-      const results = found?.data ?? [];
-      seen.push(...results.map((h) => h.name));
-      hit = pickClip(rule, results);
-      if (hit) break;
-    }
-    if (audit) return NextResponse.json({ id, picked: hit?.name ?? null, searched: rule.search, results: [...new Set(seen)] }, { headers: noStore });
-    if (!hit) return NextResponse.json({ video: null }, { headers: noStore });
+    const found = await edb<Search>(`/api/v1/exercises/search?search=${encodeURIComponent(rule.search)}`, key);
+    const results = found?.data ?? [];
+    // Never fall back to "the first result": a wrong clip is worse than our own photos.
+    const hit = results.find((h) => rule.fits(h.name));
+    if (!hit) return NextResponse.json(audit ? { id, picked: null, results: results.map((h) => h.name) } : { video: null }, { headers: noStore });
     const detail = await edb<Detail>(`/api/v1/exercises/${encodeURIComponent(hit.exerciseId)}`, key);
     const video = detail?.data?.videoUrl;
+    if (audit) return NextResponse.json({ id, picked: hit.name, url: video ?? null, results: results.map((h) => h.name) }, { headers: noStore });
     return NextResponse.json({ video: video ? { url: video, name: detail.data?.name ?? hit.name } : null }, { headers: noStore });
   } catch {
     return NextResponse.json({ video: null }, { status: 502, headers: noStore });
