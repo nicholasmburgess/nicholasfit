@@ -6,8 +6,8 @@ import { DEFAULT_EQUIPMENT, fromShownKg, shownKg, type Equipment } from "@/lib/e
 import { planStore } from "@/lib/plan-store";
 
 const ROWS: { key: "dumbbell" | "kettlebell" | "cable"; name: string; note: string }[] = [
-  { key: "dumbbell", name: "Adjustable dumbbells", note: "Per dumbbell. Ironmaster: 2.3–34 kg in 2.3 kg steps." },
-  { key: "kettlebell", name: "Adjustable kettlebell", note: "Ironmaster handle: 10.2 kg empty, 26.1 kg with the standard screws." },
+  { key: "dumbbell", name: "Adjustable dumbbells", note: "Per dumbbell. 4.5 kg empty handle; a 1.1 kg plate on each end makes 2.3 kg steps." },
+  { key: "kettlebell", name: "Adjustable kettlebell", note: "10.2 kg empty, 1.1 kg steps, 26.1 kg with the standard screws." },
   { key: "cable", name: "Cable stack", note: "Your stack: 4.5 kg top plate, then 2.3 kg plates (6.8, 9.1, 11.3…). Set the top to your heaviest pin." },
 ];
 

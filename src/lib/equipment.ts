@@ -2,9 +2,10 @@ import { getExercise, type LoadType } from "./exercises";
 
 /**
  * Your equipment's real weights, so suggestions are always weights you can load.
- * Defaults: Ironmaster Quick-Lock dumbbells (5 to 75 lb in 5 lb steps: 2.5 lb plates on each end) and the
- * Quick-Lock kettlebell handle (22.5 lb empty, up to 57.5 lb with the standard screws, 2.5 lb steps), per
- * Ironmaster's product page. Cable stack: 10 lb top plate then 5 lb plates (from a photo of Nicholas's stack); the
+ * Defaults (Nicholas's own gear, 2026-12-05): Ironmaster dumbbells, 4.5 kg (10 lb) empty handle, 1.1 and 2.2 kg plates;
+ * a matching plate goes on each end, so the smallest change is 2.3 kg (to 34 kg, the 75 lb set). The
+ * kettlebell is 10.2 kg (22.5 lb) empty with the same plates, so 1.1 kg steps, up to 26.1 kg (57.5 lb, the standard
+ * screws, per Ironmaster's product page). Cable stack: 10 lb top plate then 5 lb plates (from a photo of Nicholas's stack); the
  * top of the stack is a setting to check.
  * Weights are stored and shown in kg everywhere (as the stack and plates are labelled); lb-made gear only
  * decides which kg values exist, e.g. 6.8, 9.1, 11.3 kg for 5 lb steps.
@@ -13,7 +14,7 @@ export type Gear = { unit: "kg" | "lb"; min: number; max: number; step: number }
 export type Equipment = { dumbbell: Gear; kettlebell: Gear; cable: Gear; /** Smallest jump the barbell plates allow (kg, a pair of the smallest plates). */ barbellStepKg: number };
 
 export const DEFAULT_EQUIPMENT: Equipment = {
-  dumbbell: { unit: "lb", min: 5, max: 75, step: 5 },
+  dumbbell: { unit: "lb", min: 10, max: 75, step: 5 },
   kettlebell: { unit: "lb", min: 22.5, max: 57.5, step: 2.5 },
   cable: { unit: "lb", min: 10, max: 200, step: 5 },
   barbellStepKg: 2.5,
