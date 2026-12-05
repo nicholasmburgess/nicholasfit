@@ -90,6 +90,29 @@ export function fromShownKg(g: Gear, kg: number): number {
   return g.unit === "lb" ? Math.round(fromKg(g, kg) * 2) / 2 : kg;
 }
 
+/**
+ * What to put on the adjustable set for this weight, so there's nothing to work out mid-workout, e.g.
+ * "Each end: 2 × 2.2 + 1 × 1.1 kg". Ironmaster plates are 5 lb and 2.5 lb, labelled 2.2 and 1.1 kg (Nicholas's set).
+ * Dumbbells take the same plates on both ends; the kettlebell's plates all go on its one post. Null for anything
+ * else, or for gear set up in kg (plates unknown).
+ */
+export function loadingText(exerciseId: string, kg: number | null): string | null {
+  const load = getExercise(exerciseId)?.load;
+  if (kg == null || (load !== "dumbbell" && load !== "kettlebell")) return null;
+  const g = gearFor(load)!;
+  if (g.unit !== "lb") return null;
+  const ends = load === "dumbbell" ? 2 : 1;
+  const lb = Math.round(fromKg(g, snap(exerciseId, kg)) / 2.5) * 2.5;
+  let left = (lb - g.min) / ends;
+  if (left < 0) return null;
+  if (left === 0) return load === "dumbbell" ? "Empty handles" : "Empty kettlebell";
+  const big = Math.floor(left / 5 + 1e-9);
+  left -= big * 5;
+  const small = Math.round(left / 2.5);
+  const parts = [big && `${big} × 2.2`, small && `${small} × 1.1`].filter(Boolean).join(" + ");
+  return `${load === "dumbbell" ? "Each end" : "Add"}: ${parts} kg`;
+}
+
 /** One line for the weekly coach, so it knows the real limits. */
 export function equipmentRule(e: Equipment = current): string {
   const d = (g: Gear) => `${shownKg(g, g.min)}–${shownKg(g, g.max)} kg in ${shownKg(g, g.step)} kg steps`;
