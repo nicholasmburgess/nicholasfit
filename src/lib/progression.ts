@@ -1,5 +1,5 @@
 import { isAdjustable } from "./adjustable";
-import { atMax, gearLabel, snap, stepFrom } from "./equipment";
+import { atMax, snap, stepFrom } from "./equipment";
 import { getExercise } from "./exercises";
 import { formatMetres, workoutRows } from "./row";
 import type { Entry, Feel, SetLog, Target, Workout } from "./types";
@@ -12,11 +12,9 @@ function lighter(exerciseId: string, kg: number): number {
   return w < kg ? w : stepFrom(exerciseId, kg, -1);
 }
 
-/** "6.8 kg each (15 lb)" style text for hints. */
+/** "6.8 kg each" style text for hints. */
 export function kgText(exerciseId: string, kg: number): string {
-  const lb = gearLabel(exerciseId, kg);
-  const each = getExercise(exerciseId)?.load === "dumbbell" ? " each" : "";
-  return `${kg} kg${each}${lb ? ` (${lb.replace(" each", "")})` : ""}`;
+  return `${kg} kg${getExercise(exerciseId)?.load === "dumbbell" ? " each" : ""}`;
 }
 
 /** Most recent finished sessions of this exercise, newest first, with at least one completed set. */
@@ -115,20 +113,18 @@ export function suggest(workouts: Workout[], exerciseId: string, target: Target,
     // Bigger jumps scale with the weight (about +15% or +25%) so light dumbbells don't double; always at least one step.
     const next = steps === 1 ? stepFrom(exerciseId, weight, 1) : Math.max(stepFrom(exerciseId, weight, 1), snap(exerciseId, weight * (steps === 3 ? 1.25 : 1.15)));
     const up = Math.round((next - weight) * 10) / 10;
-    // e.g. 9.1 → 11.3 kg is one 5 lb step: say 2.3, not the rounding artefact 2.2.
-    const upText = gearLabel(exerciseId, next) ? Math.round((Math.round(next / 0.45359237 / 2.5) * 2.5 - Math.round(weight / 0.45359237 / 2.5) * 2.5) * 0.45359237 * 10) / 10 : up;
     const each = ex.load === "dumbbell" ? " each" : "";
     return {
       weight: next,
       reps: target.repMin,
       hint:
         steps > 1 && finding
-          ? `Up ${upText} kg${each} to ${kgText(exerciseId, next)}: still finding your weight and it felt easy`
+          ? `Up ${up} kg${each} to ${kgText(exerciseId, next)}: still finding your weight and it felt easy`
           : steps > 1
-            ? `Up ${upText} kg${each} to ${kgText(exerciseId, next)}: every set was easy, even at ${target.repMax}+ reps`
+            ? `Up ${up} kg${each} to ${kgText(exerciseId, next)}: every set was easy, even at ${target.repMax}+ reps`
             : hitTop
-              ? `Up ${upText} kg${each} to ${kgText(exerciseId, next)}: all sets hit ${target.repMax} last time`
-              : `Up ${upText} kg${each} to ${kgText(exerciseId, next)}: every set felt easy last time`,
+              ? `Up ${up} kg${each} to ${kgText(exerciseId, next)}: all sets hit ${target.repMax} last time`
+              : `Up ${up} kg${each} to ${kgText(exerciseId, next)}: every set felt easy last time`,
     };
   }
 

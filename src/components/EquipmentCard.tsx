@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { Button, Card } from "@/components/Card";
-import { DEFAULT_EQUIPMENT, type Equipment, type Gear } from "@/lib/equipment";
+import { DEFAULT_EQUIPMENT, fromShownKg, shownKg, type Equipment } from "@/lib/equipment";
 import { planStore } from "@/lib/plan-store";
 
 const ROWS: { key: "dumbbell" | "kettlebell" | "cable"; name: string; note: string }[] = [
-  { key: "dumbbell", name: "Adjustable dumbbells", note: "Per dumbbell. Ironmaster: 5–75 lb in 5 lb steps." },
-  { key: "kettlebell", name: "Adjustable kettlebell", note: "Ironmaster handle: 22.5 lb empty, 57.5 lb with the standard screws." },
-  { key: "cable", name: "Cable stack", note: "Check the smallest step on your stack." },
+  { key: "dumbbell", name: "Adjustable dumbbells", note: "Per dumbbell. Ironmaster: 2.3–34 kg in 2.3 kg steps." },
+  { key: "kettlebell", name: "Adjustable kettlebell", note: "Ironmaster handle: 10.2 kg empty, 26.1 kg with the standard screws." },
+  { key: "cable", name: "Cable stack", note: "Your stack: 4.5 kg top plate, then 2.3 kg plates (6.8, 9.1, 11.3…). Set the top to your heaviest pin." },
 ];
 
 /** Your equipment's real weight steps, so every suggestion is a weight you can load. Saved with your plan. */
@@ -22,9 +22,10 @@ export function EquipmentCard() {
   }, []);
   if (!eq) return null;
 
-  const set = (k: (typeof ROWS)[number]["key"], patch: Partial<Gear>) => {
+  // Shown and typed in kg; gear made in lb keeps its exact lb steps underneath (6.8, 9.1, 11.3 kg…).
+  const set = (k: (typeof ROWS)[number]["key"], field: "min" | "max" | "step", kg: number) => {
     setSaved(false);
-    setEq({ ...eq, [k]: { ...eq[k], ...patch } });
+    setEq({ ...eq, [k]: { ...eq[k], [field]: Number.isFinite(kg) ? fromShownKg(eq[k], kg) : NaN } });
   };
   const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
   const valid = ROWS.every(({ key }) => eq[key].step > 0 && eq[key].min >= 0 && eq[key].max > eq[key].min) && eq.barbellStepKg > 0;
@@ -45,21 +46,15 @@ export function EquipmentCard() {
     <Card className="space-y-3">
       <div>
         <h2 className="font-semibold">Your equipment</h2>
-        <p className="text-xs text-muted">Weight suggestions snap to these steps, and lb gear shows what to load.</p>
+        <p className="text-xs text-muted">Weight suggestions snap to these steps, so every number is one you can load.</p>
       </div>
       {ROWS.map(({ key, name, note }) => (
         <div key={key} className="space-y-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-medium">{name}</span>
-            <select value={eq[key].unit} onChange={(e) => set(key, { unit: e.target.value as Gear["unit"] })} className="rounded-lg border border-line bg-card-2 px-2 py-1 text-sm">
-              <option value="lb">lb</option>
-              <option value="kg">kg</option>
-            </select>
-          </div>
+          <span className="text-sm font-medium">{name}</span>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            From <input inputMode="decimal" className={field} defaultValue={eq[key].min} onChange={(e) => set(key, { min: num(e.target.value) })} />
-            to <input inputMode="decimal" className={field} defaultValue={eq[key].max} onChange={(e) => set(key, { max: num(e.target.value) })} />
-            in steps of <input inputMode="decimal" className={field} defaultValue={eq[key].step} onChange={(e) => set(key, { step: num(e.target.value) })} />
+            From <input inputMode="decimal" className={field} defaultValue={shownKg(eq[key], eq[key].min)} onChange={(e) => set(key, "min", num(e.target.value))} />
+            to <input inputMode="decimal" className={field} defaultValue={shownKg(eq[key], eq[key].max)} onChange={(e) => set(key, "max", num(e.target.value))} />
+            kg in steps of <input inputMode="decimal" className={field} defaultValue={shownKg(eq[key], eq[key].step)} onChange={(e) => set(key, "step", num(e.target.value))} /> kg
           </div>
           <p className="text-xs text-muted">{note}</p>
         </div>

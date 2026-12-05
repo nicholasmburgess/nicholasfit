@@ -4,8 +4,10 @@ import { getExercise, type LoadType } from "./exercises";
  * Your equipment's real weights, so suggestions are always weights you can load.
  * Defaults: Ironmaster Quick-Lock dumbbells (5 to 75 lb in 5 lb steps: 2.5 lb plates on each end) and the
  * Quick-Lock kettlebell handle (22.5 lb empty, up to 57.5 lb with the standard screws, 2.5 lb steps), per
- * Ironmaster's product page. The cable stack's step varies by model, so it's a setting to check.
- * Weights are still stored in kg everywhere; lb gear just snaps to lb steps and shows the lb number.
+ * Ironmaster's product page. Cable stack: 10 lb top plate then 5 lb plates (from a photo of Nicholas's stack); the
+ * top of the stack is a setting to check.
+ * Weights are stored and shown in kg everywhere (as the stack and plates are labelled); lb-made gear only
+ * decides which kg values exist, e.g. 6.8, 9.1, 11.3 kg for 5 lb steps.
  */
 export type Gear = { unit: "kg" | "lb"; min: number; max: number; step: number };
 export type Equipment = { dumbbell: Gear; kettlebell: Gear; cable: Gear; /** Smallest jump the barbell plates allow (kg, a pair of the smallest plates). */ barbellStepKg: number };
@@ -13,7 +15,7 @@ export type Equipment = { dumbbell: Gear; kettlebell: Gear; cable: Gear; /** Sma
 export const DEFAULT_EQUIPMENT: Equipment = {
   dumbbell: { unit: "lb", min: 5, max: 75, step: 5 },
   kettlebell: { unit: "lb", min: 22.5, max: 57.5, step: 2.5 },
-  cable: { unit: "kg", min: 2.5, max: 100, step: 2.5 },
+  cable: { unit: "lb", min: 10, max: 200, step: 5 },
   barbellStepKg: 2.5,
 };
 
@@ -77,17 +79,18 @@ export function atMax(exerciseId: string, kg: number): boolean {
   return snap(exerciseId, kg) >= all[all.length - 1];
 }
 
-/** "15 lb" for lb gear (null for kg gear), so you know what to load. */
-export function gearLabel(exerciseId: string, kg: number | null): string | null {
-  const ex = getExercise(exerciseId);
-  const g = gearFor(ex?.load);
-  if (!g || g.unit !== "lb" || kg == null) return null;
-  const lb = Math.round(fromKg(g, kg) * 2) / 2;
-  return `${lb} lb${ex?.load === "dumbbell" ? " each" : ""}`;
+/** A gear value shown in kg (lb gear converted), rounded to 0.1 kg like the stack's own labels. */
+export function shownKg(g: Gear, n: number): number {
+  return Math.round(toKg(g, n) * 10) / 10;
+}
+
+/** Back from a kg value typed in settings to the gear's own unit (lb gear snaps to 0.5 lb). */
+export function fromShownKg(g: Gear, kg: number): number {
+  return g.unit === "lb" ? Math.round(fromKg(g, kg) * 2) / 2 : kg;
 }
 
 /** One line for the weekly coach, so it knows the real limits. */
 export function equipmentRule(e: Equipment = current): string {
-  const d = (g: Gear) => `${g.min}–${g.max} ${g.unit} in ${g.step} ${g.unit} steps`;
+  const d = (g: Gear) => `${shownKg(g, g.min)}–${shownKg(g, g.max)} kg in ${shownKg(g, g.step)} kg steps`;
   return `Equipment: adjustable dumbbells ${d(e.dumbbell)} each; adjustable kettlebell ${d(e.kettlebell)}; cable stack ${d(e.cable)}. When the kettlebell is at its heaviest setting and goblet squats reach the top of the range, it's time for Barbell_Squat.`;
 }

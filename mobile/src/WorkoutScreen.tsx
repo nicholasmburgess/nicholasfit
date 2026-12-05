@@ -7,7 +7,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { MAX_ADJUSTABLE_SETUPS, adjustableSetups, isAdjustable } from "@/lib/adjustable";
 import { getExercise, unitLabel, weightLabel } from "@/lib/exercises";
 import { describePlates, warmupSets } from "@/lib/plates";
-import { gearLabel } from "@/lib/equipment";
 import { FEELS } from "@/lib/feel";
 import { addReps, applyFeel, exerciseHistory } from "@/lib/progression";
 import { bests, isLivePr } from "@/lib/records";
@@ -704,11 +703,6 @@ function EntryCard({
         {ex.load === "barbell" && plateWeight != null && (
           <Text style={[s.small, { color: c.muted, paddingHorizontal: 6, paddingTop: 2 }]}>
             {plateWeight} kg · {describePlates(plateWeight)}
-          </Text>
-        )}
-        {gearLabel(entry.exerciseId, plateWeight) && (
-          <Text style={[s.small, { color: c.muted, paddingHorizontal: 6, paddingTop: 2 }]}>
-            {plateWeight} kg = load {gearLabel(entry.exerciseId, plateWeight)}
           </Text>
         )}
       </View>

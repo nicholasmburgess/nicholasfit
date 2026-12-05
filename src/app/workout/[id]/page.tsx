@@ -12,7 +12,6 @@ import { NumberSheet } from "@/components/NumberSheet";
 import { WorkoutSummary } from "@/components/WorkoutSummary";
 import { WORKOUT_EVENT } from "@/components/NativeBridge";
 import { describePlates, warmupSets } from "@/lib/plates";
-import { gearLabel } from "@/lib/equipment";
 import { planStore } from "@/lib/plan-store";
 import { MAX_ADJUSTABLE_SETUPS, adjustableSetups, isAdjustable, planAdjustable } from "@/lib/adjustable";
 import { getExercise, unitLabel, weightLabel } from "@/lib/exercises";
@@ -569,11 +568,6 @@ function EntryCard({
         {ex.load === "barbell" && plateWeight != null && !readOnly && (
           <p className="pt-1 text-xs text-muted">
             {plateWeight} kg · {describePlates(plateWeight)}
-          </p>
-        )}
-        {gearLabel(entry.exerciseId, plateWeight) && !readOnly && (
-          <p className="pt-1 text-xs text-muted">
-            {plateWeight} kg = load {gearLabel(entry.exerciseId, plateWeight)}
           </p>
         )}
       </div>
