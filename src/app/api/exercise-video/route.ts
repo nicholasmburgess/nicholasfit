@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { getExercise } from "@/lib/exercises";
 import { isSignedIn } from "@/lib/server/auth";
+import { type ClipRule, exerciseRule, pickClip, stretchRule } from "@/lib/clip-match";
 import { getStretch } from "@/lib/stretches";
 import { SUPABASE_ANON_KEY, SUPABASE_URL, hasSupabase } from "@/lib/supabase/config";
 
@@ -13,15 +14,6 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL, hasSupabase } from "@/lib/supabase/con
  * again, responses are marked no-store, and the app streams the clip without saving it.
  */
 const HOST = "edb-with-videos-and-images-by-ascendapi.p.rapidapi.com";
-
-/** Names ExerciseDB knows better than ours, where fuzzy search would otherwise pick a variant. */
-const SEARCH_AS: Record<string, string> = {
-  Barbell_Squat: "barbell full squat",
-  "Barbell_Bench_Press_-_Medium_Grip": "barbell bench press",
-  Seated_Cable_Rows: "cable seated row",
-  Romanian_Deadlift: "barbell romanian deadlift",
-  Barbell_Deadlift: "barbell deadlift",
-};
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -56,16 +48,22 @@ export async function GET(req: Request) {
   const stretch = ex ? undefined : getStretch(id);
   if (!ex && !stretch) return NextResponse.json({ error: "Unknown exercise" }, { status: 404, headers: noStore });
 
+  const rule: ClipRule = ex ? exerciseRule(ex) : stretchRule(stretch!);
+  const audit = new URL(req.url).searchParams.has("audit");
+
   try {
-    const term = SEARCH_AS[id] ?? stretch?.videoSearch ?? ex?.name ?? "";
-    const found = await edb<Search>(`/api/v1/exercises/search?search=${encodeURIComponent(term)}`, key);
-    // For a held stretch, only accept a clip that is itself a stretch, so we never loop the wrong move.
-    // A stretch can also name the clip it must match, for moves that fuzzy search gets wrong.
-    const hit = stretch?.videoMatch
-      ? found?.data?.find((h) => stretch.videoMatch!.test(h.name))
-      : stretch?.kind === "hold"
-        ? found?.data?.find((h) => /stretch|pose/i.test(h.name))
-        : found?.data?.[0];
+    // Try each search term until one gives a clip whose name passes the rule. Never fall back to
+    // "the first result": a wrong clip is worse than our own photos.
+    const seen: string[] = [];
+    let hit: { exerciseId: string; name: string } | undefined;
+    for (const term of rule.search) {
+      const found = await edb<Search>(`/api/v1/exercises/search?search=${encodeURIComponent(term)}`, key);
+      const results = found?.data ?? [];
+      seen.push(...results.map((h) => h.name));
+      hit = pickClip(rule, results);
+      if (hit) break;
+    }
+    if (audit) return NextResponse.json({ id, picked: hit?.name ?? null, searched: rule.search, results: [...new Set(seen)] }, { headers: noStore });
     if (!hit) return NextResponse.json({ video: null }, { headers: noStore });
     const detail = await edb<Detail>(`/api/v1/exercises/${encodeURIComponent(hit.exerciseId)}`, key);
     const video = detail?.data?.videoUrl;

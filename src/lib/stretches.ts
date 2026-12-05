@@ -96,6 +96,7 @@ const META: Record<string, Meta> = {
     feel: "Side of the back, under the raised arm",
     cues: ["Forearm on a wall or rack upright, just above head height", "Step back and let your chest sink toward the floor", "Push your hips back and away from the wall"],
     videoSearch: "one arm against wall",
+    videoMatch: /against wall/i,
   },
   Shoulder_Stretch: {
     name: "Cross-Body Shoulder Stretch", area: "Upper body", kind: "hold", sides: true,
