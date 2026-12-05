@@ -5,7 +5,8 @@ import { EXERCISES, getExercise } from "@/lib/exercises";
 import { ROUTINES } from "@/lib/routines";
 import { STRETCHES } from "@/lib/stretches";
 
-type Audit = { id: string; picked: string | null; url?: string | null; results: string[] } | { error: string };
+type Audit = { id: string; searched?: string; picked: string | null; url?: string | null; results: string[] } | { error: string };
+type Library = { total: number | null; equipments: string[] | null };
 
 /**
  * A check page for the demo clips: for every exercise in the routines and every stretch, which
@@ -22,11 +23,14 @@ export default function ClipCheckPage() {
   const [started, setStarted] = useState(false);
   const [done, setDone] = useState<Record<string, Audit>>({});
   const [copied, setCopied] = useState(false);
+  const [library, setLibrary] = useState<Library | null>(null);
 
   useEffect(() => {
     if (!started) return;
     let live = true;
     (async () => {
+      const lib = await fetch("/api/exercise-video?library=1", { cache: "no-store" }).then((res) => res.json()).catch(() => null);
+      if (live) setLibrary(lib);
       for (const r of rows) {
         if (!live) return;
         const a: Audit = await fetch(`/api/exercise-video?audit=1&id=${encodeURIComponent(r.id)}`, { cache: "no-store" })
@@ -41,12 +45,13 @@ export default function ClipCheckPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [started]);
 
-  const report = rows
+  const header = library ? `Library: ${library.total ?? "?"} exercises. Equipment: ${library.equipments?.join(", ") ?? "?"}\n` : "";
+  const report = header + rows
     .map((r) => {
       const a = done[r.id];
       if (!a) return `${r.name} (${r.id}): not checked`;
       if ("error" in a) return `${r.name} (${r.id}): error ${a.error}`;
-      return `${r.name} (${r.id}): ${a.picked ?? "PHOTOS ONLY"} | results: ${a.results.join("; ")}`;
+      return `${r.name} (${r.id}): ${a.picked ?? "PHOTOS ONLY"} | searched: ${a.searched ?? ""} | results: ${a.results.join("; ")}`;
     })
     .join("\n");
 
@@ -67,6 +72,7 @@ export default function ClipCheckPage() {
           {copied ? "Copied" : "Copy report"}
         </button>
       </div>
+      {library && <p className="text-xs text-neutral-500">{header}</p>}
       <ul className="divide-y text-sm">
         {rows.map((r) => {
           const a = done[r.id];

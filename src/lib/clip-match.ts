@@ -27,8 +27,18 @@ export const CLIPS: Record<string, string> = {
   Arm_Circles: "Circles Arm",
 };
 
-/** How to look a clip up: the term to search for, and whether a result's name is the right clip. */
-export type ClipRule = { search: string; fits: (clipName: string) => boolean };
+/** How to look a clip up: the term to search for, and whether a result is the right clip. */
+export type ClipRule = { search: string; fits: (clipName: string, equipments?: string[]) => boolean };
+
+/** ExerciseDB's equipment names for the gear we own. */
+const GEAR_NAMES: Record<LoadType, RegExp> = {
+  barbell: /barbell/i,
+  dumbbell: /dumbbell/i,
+  cable: /cable/i,
+  kettlebell: /kettlebell/i,
+  bodyweight: /body ?weight|none/i,
+  machine: /row/i,
+};
 
 /** Lower case, punctuation turned into spaces, plural "s" dropped: "Push-ups" reads "push up". */
 export function norm(s: string): string {
@@ -73,8 +83,10 @@ export function exerciseRule(ex: Exercise, core: boolean): ClipRule | null {
   const want = movement(ex.name);
   return {
     search: ex.name,
-    fits: (n) => {
+    fits: (n, equipments) => {
       const m = norm(n);
+      // When ExerciseDB says which equipment the clip uses, it must be ours.
+      if (equipments?.length && !equipments.some((e) => GEAR_NAMES[ex.load].test(e))) return false;
       return movement(n) === want && !OTHER_GEAR.test(m) && !others.some((r) => r.test(m));
     },
   };
