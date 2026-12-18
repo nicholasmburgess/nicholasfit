@@ -62,8 +62,8 @@ npm run setup
 2. In the left sidebar click the blue **Nicholasfit** icon at the top. In the middle, click the **Signing & Capabilities** tab.
 3. Tick **Automatically manage signing**, and set **Team** to your "(Personal Team)".
    - If it says the bundle identifier isn't available, change **Bundle Identifier** to something unique, e.g. `com.yourname.nicholasfit2`.
-4. Do the same for the widget: just left of the tabs, under **TARGETS**, click **ExpoWidgetsTarget**, then tick **Automatically manage signing** and set **Team** to your "(Personal Team)". Click **Nicholasfit** under TARGETS again afterwards.
-   - Xcode sets up the shared "App Group" the app and widget use by itself. If it shows a red error about the App Group, click **Try Again**.
+4. Do the same for the widget and the Share button: just left of the tabs, under **TARGETS**, click **ExpoWidgetsTarget**, then tick **Automatically manage signing** and set **Team** to your "(Personal Team)". Then click **expo-sharing-extension** under TARGETS and do the same. Click **Nicholasfit** under TARGETS again afterwards.
+   - Xcode sets up the shared "App Group" the app, widget and Share button use by itself. If it shows a red error about the App Group, click **Try Again**.
 5. Make it a standalone build (so it works away from the Mac): menu **Product → Scheme → Edit Scheme…**, click **Run** on the left, set **Build Configuration** to **Release**, click **Close**.
 6. At the top of the Xcode window, click the device name next to "Nicholasfit" and choose **your iPhone**.
 7. Press the **▶ (Run)** button. The first build takes 5–10 minutes.
@@ -94,6 +94,10 @@ The **Row** tab lists Easy row, **Tempo 3 × 6**, **1-minute intervals** and **4
 - The rest timer appears on its own when you rest during a workout. If it doesn't, check **Settings → Nicholasfit → Live Activities** is on.
 
 The widget updates whenever you open or leave the app (for example right after logging a meal), and calories reset at midnight by themselves. A Withings weigh-in shows up the next time you open the app. Once you're happy with it you can remove the old Scriptable widget.
+
+### Share a recipe to the app
+In Photos (or right after taking a screenshot), select up to 4 screenshots of a recipe's ingredients, tap **Share**, and tap **Nicholasfit** in the row of apps. In Safari, tap **Share** on a recipe page and do the same. Nicholasfit opens on Food and reads the recipe, then asks how much you ate.
+- First time: if Nicholasfit isn't in the row, swipe the row to the end, tap **More**, and turn on **Nicholasfit** (drag it to the front to keep it handy).
 
 ### 8. Exercise demos
 In a workout, tap an exercise name or **▶ How to** to see how it's done: start and end photos, looped, with the key cues. They're saved in the app, so they work with no signal. (Video clips were removed in December 2026: the free ExerciseDB plan only had about 200 exercises, so most clips were missing or the wrong version. If you added `EXERCISEDB_RAPIDAPI_KEY` in Vercel, you can delete it.)

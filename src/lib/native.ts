@@ -30,7 +30,9 @@ export type FromNative =
   | HrUpdate
   | { type: "workoutSaved"; id: string; avgHr?: number | null; maxHr?: number | null; error?: string }
   /** The phone's workout screen closed: the site takes the workout back (saves, shows it, or deletes it). */
-  | { type: "workoutClosed"; workout: Workout; discarded?: boolean };
+  | { type: "workoutClosed"; workout: Workout; discarded?: boolean }
+  /** What the iPhone Share button sent: recipe screenshots (base64 JPEG) and/or a recipe link. */
+  | { type: "shared"; images: string[]; url: string | null };
 
 export const isNativeApp = () => typeof window !== "undefined" && !!window.NicholasfitNative && !!window.ReactNativeWebView;
 /** 2 and up: the iPhone app has its own workout screen. */
@@ -48,6 +50,7 @@ export type ToNative =
   | { type: "startWorkout"; key: string | null; snapshot?: { plan: Plan; history: Workout[] } }
   | { type: "openWorkout"; workout: Workout }
   | { type: "shareFile"; name: string; mime: string; text: string }
+  | { type: "takeShare" }
   | { type: "reminders"; settings: import("./reminders").ReminderSettings; context: import("./reminders").ReminderContext };
 
 export function postNative(msg: ToNative) {

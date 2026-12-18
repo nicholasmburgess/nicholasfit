@@ -7,6 +7,7 @@ import { resizePhoto } from "@/lib/image";
 import { forGrams, lookupBarcode, type Product } from "@/lib/off";
 import { RecipePortion, forgetRecipe, rememberRecipe, savedRecipes, syncRecipes } from "@/components/RecipePortion";
 import { MAX_SCREENSHOTS, looksLikeUrl, normaliseUrl, perServing, type Recipe } from "@/lib/recipe";
+import { isNativeApp, onNative, postNative } from "@/lib/native";
 import { newId } from "@/lib/store";
 import type { Meal, MealItem } from "@/lib/types";
 
@@ -58,7 +59,8 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
     syncRecipes().then(setRecipes).catch(() => {});
   }, [recipe]);
 
-  async function readRecipe(images?: string[]) {
+  /** `link` reads that recipe link instead of the text box (a link shared from Safari). */
+  async function readRecipe(images?: string[], link?: string) {
     setBusy(true);
     setError(null);
     try {
@@ -66,7 +68,9 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // With screenshots, anything typed in the box goes along as a hint (e.g. "serves 4").
-        body: JSON.stringify(images ? { images, text: text.trim() || undefined } : pasteRecipe ? { text } : { url: normaliseUrl(text) }),
+        body: JSON.stringify(
+          images ? { images, text: text.trim() || undefined } : link ? { url: normaliseUrl(link) } : pasteRecipe ? { text } : { url: normaliseUrl(text) },
+        ),
       });
       const data = await res.json().catch(() => ({ error: "Unexpected response" }));
       if (!res.ok) {
@@ -85,6 +89,27 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
       if (shotRef.current) shotRef.current.value = "";
     }
   }
+
+  // Opened by the iPhone Share button (/food?shared=1): ask the app for the screenshots or link and read them.
+  useEffect(() => {
+    if (!isNativeApp() || new URLSearchParams(window.location.search).get("shared") !== "1") return;
+    window.history.replaceState(null, "", "/food");
+    document.getElementById("log-meal")?.scrollIntoView({ block: "start" });
+    const off = onNative((m) => {
+      if (m.type !== "shared") return;
+      off();
+      if (m.images.length) {
+        setShots(m.images);
+        readRecipe(m.images);
+      } else if (m.url) {
+        setText(m.url);
+        readRecipe(undefined, m.url);
+      } else setError("Couldn't read what was shared. Try Recipe screenshot below.");
+    });
+    postNative({ type: "takeShare" });
+    return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Screenshots of a recipe or ingredient list: read them straight away, like a recipe link. */
   async function pickScreenshots(files: FileList | null) {
