@@ -17,6 +17,7 @@ import { refreshWidget } from "./src/widgetData";
 import { registerBackgroundRefresh } from "./src/background";
 import { expiresAt } from "./src/expiry";
 import { scheduleReminders } from "./src/reminders";
+import { takeIncomingShare } from "./src/incomingShare";
 import type { ReminderContext, ReminderSettings } from "@/lib/reminders";
 import { buildWorkout } from "@/lib/new-workout";
 import { setEquipment } from "@/lib/equipment";
@@ -47,7 +48,9 @@ type FromWeb =
   | { type: "startWorkout"; key: string | null; snapshot?: Omit<Snapshot, "savedAt"> }
   | { type: "openWorkout"; workout: Workout }
   | { type: "shareFile"; name: string; mime: string; text: string }
-  | { type: "reminders"; settings: ReminderSettings; context: ReminderContext };
+  | { type: "reminders"; settings: ReminderSettings; context: ReminderContext }
+  /** The Food page, opened by the Share button, asks for what was shared. */
+  | { type: "takeShare" };
 
 const COLORS = {
   light: { bg: "#f4f6f5", text: "#0b4d34", muted: "#66706b", accent: "#0b4d34", accentInk: "#ffffff" },
@@ -185,20 +188,22 @@ function Shell() {
     openOrClose().then((w) => w && openWorkout(w));
   }, [openWorkout, openOrClose]);
 
-  // The Nutrition rings widget opens nicholasfit://log-food.
-  const pendingFood = useRef(false);
-  const openFood = useCallback(() => {
+  // The Nutrition rings widget opens nicholasfit://log-food; the iPhone Share button opens
+  // nicholasfit://expo-sharing, and the Food page then asks for the screenshots or link (takeShare).
+  const pendingFood = useRef<string | null>(null);
+  const openFood = useCallback((query = "log=1") => {
     if (!webReady.current) {
-      pendingFood.current = true;
+      pendingFood.current = query;
       return;
     }
-    web.current?.injectJavaScript(`window.location.assign(${JSON.stringify(`${APP_URL}/food?log=1`)}); true;`);
+    web.current?.injectJavaScript(`window.location.assign(${JSON.stringify(`${APP_URL}/food?${query}`)}); true;`);
   }, []);
   useEffect(() => {
     const handle = (url?: string | null) => {
       const action = url?.match(/^nicholasfit:\/\/([\w-]+)/)?.[1];
       // nicholasfit://quick is the old rings-widget link: it now opens food logging too.
       if (action === "log-food" || action === "quick") openFood();
+      if (action === "expo-sharing") openFood("shared=1");
     };
     Linking.getInitialURL().then(handle).catch(() => {});
     const sub = Linking.addEventListener("url", (e) => handle(e.url));
@@ -227,8 +232,9 @@ function Shell() {
           webReady.current = true;
           send({ type: "native", version: BRIDGE_VERSION, health: healthAvailable(), bluetooth: true, expiresAt: expiresAt(), unsynced: await pendingCount() });
           if (pendingFood.current) {
-            pendingFood.current = false;
-            openFood();
+            const query = pendingFood.current;
+            pendingFood.current = null;
+            openFood(query);
           }
           break;
         case "session":
@@ -251,6 +257,11 @@ function Shell() {
         case "shareFile":
           shareFile(msg.name, msg.mime, msg.text);
           break;
+        case "takeShare": {
+          const shared = await takeIncomingShare();
+          if (shared) send({ type: "shared", ...shared });
+          break;
+        }
         case "reminders":
           scheduleReminders({ settings: msg.settings, context: msg.context });
           break;

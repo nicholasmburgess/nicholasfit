@@ -53,7 +53,20 @@
           "enableRemoteNotifications": false
         }
       ],
-      "expo-sharing",
+      "./plugins/withShareSheetName",
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "appGroupId": "group.com.nicholasmburgess.nicholasfit",
+            "activationRule": {
+              "supportsImageWithMaxCount": 4,
+              "supportsWebUrlWithMaxCount": 1
+            }
+          }
+        }
+      ],
       "expo-background-task",
       [
         "expo-widgets",
