@@ -9,22 +9,22 @@ import type { Exercise, LoadType } from "./exercises";
  * picked by hand from what the library holds (see /exercises/clip-check). Anything without a clip
  * shows our own photos, which always match. A missing clip is better than a wrong one.
  */
-export const CLIPS: Record<string, string> = {
-  // Lifts
-  Goblet_Squat: "Goblet Squat",
-  "Barbell_Bench_Press_-_Medium_Grip": "Bench Press",
-  Romanian_Deadlift: "Romanian Deadlift",
-  "One-Arm_Dumbbell_Row": "Dumbbell One Arm Bent-over Row",
-  Barbell_Hip_Thrust: "Hip Thrusts",
-  Dumbbell_Shoulder_Press: "Seated Shoulder Press",
-  Hammer_Curls: "Hammer Curl",
-  Side_Lateral_Raise: "Lateral Raise",
-  Plank: "Front Plank",
-  Pushups: "Push-up",
+export const CLIPS: Record<string, { name: string; gear: RegExp }> = {
+  // Lifts. The free ExerciseDB plan holds about 200 exercises, so only these have a clip of the
+  // right move with the right equipment. (Its Romanian Deadlift is a dumbbell one and its Hip
+  // Thrusts are body weight, so those two show our photos.)
+  Goblet_Squat: { name: "Goblet Squat", gear: /dumbbell|kettlebell/i },
+  "Barbell_Bench_Press_-_Medium_Grip": { name: "Bench Press", gear: /barbell/i },
+  "One-Arm_Dumbbell_Row": { name: "Dumbbell One Arm Bent-over Row", gear: /dumbbell/i },
+  Dumbbell_Shoulder_Press: { name: "Seated Shoulder Press", gear: /dumbbell/i },
+  Hammer_Curls: { name: "Hammer Curl", gear: /dumbbell/i },
+  Side_Lateral_Raise: { name: "Lateral Raise", gear: /dumbbell/i },
+  Plank: { name: "Front Plank", gear: /body ?weight/i },
+  Pushups: { name: "Push-up", gear: /body ?weight/i },
   // Stretches and warm-up drills
-  Seated_Floor_Hamstring_Stretch: "Seated Single Leg Hamstring Stretch",
-  Calf_Stretch_Hands_Against_Wall: "Calf Stretch With Hands Against Wall",
-  Arm_Circles: "Circles Arm",
+  Seated_Floor_Hamstring_Stretch: { name: "Seated Single Leg Hamstring Stretch", gear: /body ?weight/i },
+  Calf_Stretch_Hands_Against_Wall: { name: "Calf Stretch With Hands Against Wall", gear: /body ?weight/i },
+  Arm_Circles: { name: "Circles Arm", gear: /body ?weight/i },
 };
 
 /** How to look a clip up: the term to search for, and whether a result is the right clip. */
@@ -67,8 +67,9 @@ function movement(name: string): string {
   return n.replace(/\bbody only\b|\bbodyweight\b/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function exact(clip: string): ClipRule {
-  return { search: clip, fits: (n) => norm(n) === norm(clip) };
+/** The hand-picked clip: same name, and the right equipment. Equipment unknown is not accepted. */
+function exact(clip: { name: string; gear: RegExp }): ClipRule {
+  return { search: clip.name, fits: (n, equipments) => norm(n) === norm(clip.name) && Boolean(equipments?.some((e) => clip.gear.test(e))) };
 }
 
 /**
