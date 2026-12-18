@@ -4,7 +4,7 @@ import { z } from "zod";
 import { MODEL, claude, claudeError } from "@/lib/server/estimate";
 import { PageError, fetchPage } from "@/lib/server/fetch-page";
 import { pageText, parseRecipe } from "@/lib/server/recipe-parse";
-import type { PortionEstimate, Recipe } from "@/lib/recipe";
+import { MAX_SCREENSHOTS, type PortionEstimate, type Recipe } from "@/lib/recipe";
 
 type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
@@ -31,18 +31,24 @@ const RecipeOut = z.object({
   note: z.string().describe("One short sentence: the main assumption or anything left out. Empty if nothing useful."),
 });
 
-const RECIPE_SYSTEM = `You work out the nutrition of recipes for a personal fitness app used in Australia. You get a recipe's ingredient list (or the text of a web page) and work out the energy, protein, carbohydrate and fat of every ingredient for the WHOLE recipe, so the app can later scale it to the portion eaten.
+const RECIPE_SYSTEM = `You work out the nutrition of recipes for a personal fitness app used in Australia. You get a recipe's ingredient list (as text, the text of a web page, or screenshots) and work out the energy, protein, carbohydrate and fat of every ingredient for the WHOLE recipe, so the app can later scale it to the portion eaten.
 
 ${NUTRITION_SOURCES}
 
 Convert cups and spoons with Australian measures (1 cup 250 ml, 1 tbsp 20 ml, 1 tsp 5 ml). Where a quantity is vague ("1 onion", "a handful of spinach"), use a typical Australian supermarket size. If the site's own nutrition panel is given, compare it with your total; if they differ a lot, trust your ingredient sum and mention it in the note. Give whole numbers for kcal and grams to one decimal at most. If the text holds a packaged food product instead of a recipe, treat the whole pack as the recipe and its servings as the number of serves per pack.`;
 
-/** Fetches a recipe link (or takes pasted ingredients) and works out nutrition for the whole batch. */
-export async function analyseRecipe(input: { url?: string; text?: string } | null): Promise<Result<Recipe>> {
+/** Fetches a recipe link (or takes pasted ingredients, or screenshots of them) and works out nutrition for the whole batch. */
+export async function analyseRecipe(input: { url?: string; text?: string; images?: string[] } | null): Promise<Result<Recipe>> {
   if (!process.env.ANTHROPIC_API_KEY) return { ok: false, status: 503, error: "AI estimates aren't set up yet (no ANTHROPIC_API_KEY in Vercel)." };
   const url = input?.url?.trim().slice(0, 2000) || null;
   const pasted = input?.text?.trim().slice(0, 12_000) || "";
-  if (!url && !pasted) return { ok: false, status: 400, error: "Paste a recipe link or its ingredients" };
+  const images = (Array.isArray(input?.images) ? input.images : [])
+    .filter((x): x is string => typeof x === "string")
+    .map((x) => x.replace(/^data:image\/\w+;base64,/, ""))
+    .filter(Boolean);
+  if (!url && !pasted && !images.length) return { ok: false, status: 400, error: "Paste a recipe link or its ingredients" };
+  if (images.length > MAX_SCREENSHOTS) return { ok: false, status: 400, error: `Up to ${MAX_SCREENSHOTS} screenshots at a time` };
+  if (images.reduce((n, x) => n + x.length, 0) > 4_000_000) return { ok: false, status: 413, error: "Screenshots are too large" };
 
   let prompt: string;
   let finalUrl: string | null = null;
@@ -72,9 +78,21 @@ export async function analyseRecipe(input: { url?: string; text?: string } | nul
       if (text.length < 80) return { ok: false, status: 422, error: "That page has no readable recipe. It may need a login. Paste the ingredients instead." };
       prompt = `This web page had no structured recipe. Find the recipe or product in it.\nPage title: ${title}\n\n${text}`;
     }
+  } else if (images.length) {
+    prompt = [
+      images.length > 1 ? `These ${images.length} screenshots show one recipe or ingredient list, in order.` : "This screenshot shows a recipe or ingredient list.",
+      "Read every ingredient and its amount, and how many it serves if shown. Ignore anything on screen that is not the recipe (ads, comments, other recipes). If an amount is cut off or unreadable, use a typical amount and say so in the note.",
+      pasted ? `The user adds: ${pasted.slice(0, 500)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
   } else {
     prompt = `Pasted recipe or ingredient list:\n${pasted}`;
   }
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [
+    ...images.map((data) => ({ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } })),
+    { type: "text", text: prompt },
+  ];
 
   try {
     const res = await claude().beta.messages.parse({
@@ -84,11 +102,12 @@ export async function analyseRecipe(input: { url?: string; text?: string } | nul
       fallbacks: "default",
       system: RECIPE_SYSTEM,
       output_config: { effort: "medium", format: betaZodOutputFormat(RecipeOut) },
-      messages: [{ role: "user", content: prompt }],
+      messages: [{ role: "user", content }],
     });
     const out = res.parsed_output;
-    if (res.stop_reason === "refusal" || !out) return { ok: false, status: 422, error: "Couldn't read that recipe. Paste the ingredients instead." };
-    if (!out.isRecipe || out.ingredients.length === 0) return { ok: false, status: 422, error: "Couldn't find a recipe on that page. Paste the ingredients instead." };
+    const where = images.length ? "in that screenshot. Try a clearer one, or paste the ingredients" : "on that page. Paste the ingredients instead";
+    if (res.stop_reason === "refusal" || !out) return { ok: false, status: 422, error: images.length ? "Couldn't read that screenshot. Try a clearer one, or paste the ingredients." : "Couldn't read that recipe. Paste the ingredients instead." };
+    if (!out.isRecipe || out.ingredients.length === 0) return { ok: false, status: 422, error: `Couldn't find a recipe ${where}.` };
     const sum = (k: "kcal" | "protein" | "carbs" | "fat") => Math.round(out.ingredients.reduce((s, i) => s + i[k], 0) * (k === "kcal" ? 1 : 10)) / (k === "kcal" ? 1 : 10);
     return {
       ok: true,
