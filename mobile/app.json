@@ -53,7 +53,7 @@
           "enableRemoteNotifications": false
         }
       ],
-      "./plugins/withShareSheetName",
+      "./plugins/withShareExtensionFixes",
       [
         "expo-sharing",
         {
