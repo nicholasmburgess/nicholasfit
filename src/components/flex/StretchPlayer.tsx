@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExerciseDemo } from "@/components/ExerciseDemo";
 import { EMPTY, flexStore, levelFor, newId, type FlexData, type Feel } from "@/lib/flexibility";
 import { LEVELS, READY_SECONDS, SWITCH_SECONDS, blocksFor, getLevel, getStretch, routineMinutes, type Routine } from "@/lib/stretches";
-import { StretchVideo } from "./StretchVideo";
 
 type Seg = { block: number; kind: "prep" | "hold"; seconds: number };
 
@@ -130,7 +129,6 @@ function Timer({ routine, level, onExit, onDone }: { routine: Routine; level: nu
   const [seg, setSeg] = useState(0);
   const [left, setLeft] = useState(segs[0].seconds * 1000);
   const [paused, setPaused] = useState(false);
-  const [video, setVideo] = useState(false);
   const [extra, setExtra] = useState(0); // seconds added to this hold with "+15 s"
   const finished = useRef(false);
   const endAt = useRef(Date.now() + segs[0].seconds * 1000);
@@ -250,10 +248,7 @@ function Timer({ routine, level, onExit, onDone }: { routine: Routine; level: nu
 
         <div className="flex flex-1 flex-col md:landscape:grid md:landscape:grid-cols-2 md:landscape:items-center md:landscape:gap-10">
         <div className="relative mt-3">
-          {video ? <StretchVideo id={b.id} onFail={() => setVideo(false)} /> : <ExerciseDemo images={st.images} name={st.name} />}
-          <button onClick={() => setVideo(!video)} className="absolute right-2 top-2 rounded-full bg-black/60 px-3 py-1.5 text-xs font-semibold text-white">
-            {video ? "Photos" : "▶ Video"}
-          </button>
+          <ExerciseDemo images={st.images} name={st.name} />
         </div>
 
         <div className="flex flex-1 flex-col md:landscape:flex-none">
