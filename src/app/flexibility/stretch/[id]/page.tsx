@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { StretchDemo } from "@/components/flex/StretchDemo";
+import { ExerciseDemo } from "@/components/ExerciseDemo";
 import { ROUTINES, STRETCHES, getStretch } from "@/lib/stretches";
 
 export function generateStaticParams() {
@@ -25,7 +25,7 @@ export default async function StretchPage({ params }: { params: Promise<{ id: st
         </p>
       </header>
 
-      <StretchDemo id={s.id} images={s.images} name={s.name} />
+      <ExerciseDemo images={s.images} name={s.name} />
 
       <section className="rounded-2xl border border-line bg-card p-4">
         <p className="mb-3 text-sm">

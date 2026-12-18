@@ -1,27 +1,13 @@
-import { useVideoPlayer, VideoView } from "expo-video";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { getExercise } from "@/lib/exercises";
-import { type DemoVideo, demoFrames, fetchDemoVideo } from "./demos";
+import { demoFrames } from "./demos";
 import type { Theme } from "./WorkoutScreen";
 
-/**
- * Full-screen "how to" for one exercise. With signal it streams a short ExerciseDB clip; with no
- * signal (or no clip for this exercise) it loops the start/end photos saved on the phone.
- */
+/** Full-screen "how to" for one exercise: the start/end photos saved on the phone, looped, plus cues. */
 export function DemoSheet({ c, exerciseId, onClose }: { c: Theme; exerciseId: string; onClose: () => void }) {
   const ex = getExercise(exerciseId);
-  const [video, setVideo] = useState<DemoVideo | null | "loading">("loading");
-  const [videoFailed, setVideoFailed] = useState(false);
-  useEffect(() => {
-    let live = true;
-    fetchDemoVideo(exerciseId).then((v) => live && setVideo(v));
-    return () => {
-      live = false;
-    };
-  }, [exerciseId]);
   if (!ex) return null;
-  const showVideo = video && video !== "loading" && !videoFailed;
 
   return (
     <Modal animationType="slide" presentationStyle="pageSheet" visible onRequestClose={onClose}>
@@ -35,8 +21,7 @@ export function DemoSheet({ c, exerciseId, onClose }: { c: Theme; exerciseId: st
           </Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }}>
-          {showVideo ? <Clip url={video.url} onError={() => setVideoFailed(true)} /> : <Photos c={c} id={exerciseId} name={ex.name} loading={video === "loading"} />}
-          {showVideo && <Text style={{ color: c.muted, fontSize: 12, marginTop: -8 }}>Clip: {video.name} · ExerciseDB</Text>}
+          <Photos c={c} id={exerciseId} name={ex.name} />
           <View style={{ gap: 8 }}>
             {ex.cues.map((cue) => (
               <Text key={cue} style={{ color: c.text, fontSize: 17, lineHeight: 24 }}>
@@ -51,26 +36,8 @@ export function DemoSheet({ c, exerciseId, onClose }: { c: Theme; exerciseId: st
   );
 }
 
-/** Streams the clip on a silent loop. Streamed only, never saved (ExerciseDB's terms). */
-function Clip({ url, onError }: { url: string; onError: () => void }) {
-  const player = useVideoPlayer(url, (p) => {
-    p.loop = true;
-    p.muted = true;
-    p.play();
-  });
-  useEffect(() => {
-    const sub = player.addListener("statusChange", ({ status }) => status === "error" && onError());
-    return () => sub.remove();
-  }, [player, onError]);
-  return (
-    <View style={s.demo}>
-      <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />
-    </View>
-  );
-}
-
 /** The start/end photos, swapped every second so the movement reads like a short animation. */
-function Photos({ c, id, name, loading }: { c: Theme; id: string; name: string; loading: boolean }) {
+function Photos({ c, id, name }: { c: Theme; id: string; name: string }) {
   const frames = demoFrames(id);
   const [frame, setFrame] = useState(0);
   useEffect(() => {
@@ -79,13 +46,12 @@ function Photos({ c, id, name, loading }: { c: Theme; id: string; name: string; 
     return () => clearInterval(t);
   }, [frames.length]);
   if (frames.length === 0)
-    return loading ? <ActivityIndicator style={{ marginVertical: 24 }} /> : <Text style={{ color: c.muted, fontSize: 15 }}>No demo for this one yet. It downloads next time you open a workout with signal.</Text>;
+    return <Text style={{ color: c.muted, fontSize: 15 }}>No demo for this one yet. It downloads next time you open a workout with signal.</Text>;
   return (
     <View style={s.demo}>
       {frames.map((src, i) => (
         <Image key={i} source={src} resizeMode="contain" style={[StyleSheet.absoluteFill, { opacity: frame === i ? 1 : 0 }]} accessibilityLabel={`${name}, ${i === 0 ? "start" : "end"} position`} />
       ))}
-      {loading && <ActivityIndicator style={{ position: "absolute", top: 10, right: 10 }} />}
     </View>
   );
 }
