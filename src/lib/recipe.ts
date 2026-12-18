@@ -1,3 +1,6 @@
+/** Screenshots per recipe (a long ingredient list can take two or three). */
+export const MAX_SCREENSHOTS = 4;
+
 /** A recipe read from a link (or pasted), with Claude's nutrition for the whole batch. Shared by server and client. */
 export type RecipeIngredient = { name: string; amount: string; kcal: number; protein: number; carbs: number; fat: number };
 

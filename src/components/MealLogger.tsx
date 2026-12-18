@@ -6,7 +6,7 @@ import { Button, Card } from "@/components/Card";
 import { resizePhoto } from "@/lib/image";
 import { forGrams, lookupBarcode, type Product } from "@/lib/off";
 import { RecipePortion, forgetRecipe, rememberRecipe, savedRecipes, syncRecipes } from "@/components/RecipePortion";
-import { looksLikeUrl, normaliseUrl, perServing, type Recipe } from "@/lib/recipe";
+import { MAX_SCREENSHOTS, looksLikeUrl, normaliseUrl, perServing, type Recipe } from "@/lib/recipe";
 import { newId } from "@/lib/store";
 import type { Meal, MealItem } from "@/lib/types";
 
@@ -37,6 +37,9 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
   const [kcal, setKcal] = useState("");
   const [protein, setProtein] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const shotRef = useRef<HTMLInputElement>(null);
+  /** Screenshots of a recipe's ingredients being read (shown while Claude reads them). */
+  const [shots, setShots] = useState<string[]>([]);
   const [scanning, setScanning] = useState(false);
   const [product, setProduct] = useState<Product | null>(null);
   const [unit, setUnit] = useState<"serving" | "g">("g");
@@ -55,18 +58,19 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
     syncRecipes().then(setRecipes).catch(() => {});
   }, [recipe]);
 
-  async function readRecipe() {
+  async function readRecipe(images?: string[]) {
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/recipe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(pasteRecipe ? { text } : { url: normaliseUrl(text) }),
+        // With screenshots, anything typed in the box goes along as a hint (e.g. "serves 4").
+        body: JSON.stringify(images ? { images, text: text.trim() || undefined } : pasteRecipe ? { text } : { url: normaliseUrl(text) }),
       });
       const data = await res.json().catch(() => ({ error: "Unexpected response" }));
       if (!res.ok) {
-        if (!pasteRecipe && res.status !== 401 && res.status !== 503) setPasteRecipe(true);
+        if (!images && !pasteRecipe && res.status !== 401 && res.status !== 503) setPasteRecipe(true);
         throw new Error(data.error ?? "Couldn't read that recipe");
       }
       rememberRecipe(data);
@@ -77,7 +81,31 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
       setError(e instanceof Error ? e.message : "Couldn't read that recipe");
     } finally {
       setBusy(false);
+      setShots([]);
+      if (shotRef.current) shotRef.current.value = "";
     }
+  }
+
+  /** Screenshots of a recipe or ingredient list: read them straight away, like a recipe link. */
+  async function pickScreenshots(files: FileList | null) {
+    const list = [...(files ?? [])];
+    if (!list.length) return;
+    if (list.length > MAX_SCREENSHOTS) {
+      setError(`Pick up to ${MAX_SCREENSHOTS} screenshots at a time.`);
+      if (shotRef.current) shotRef.current.value = "";
+      return;
+    }
+    setError(null);
+    let images: string[];
+    try {
+      // Larger than meal photos so small recipe text stays readable.
+      images = await Promise.all(list.map((f) => resizePhoto(f, 1600)));
+    } catch {
+      setError("Couldn't read that screenshot");
+      return;
+    }
+    setShots(images);
+    await readRecipe(images);
   }
 
   async function repeat(m: Meal) {
@@ -288,9 +316,18 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
             </div>
           )}
           <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => pickPhoto(e.target.files?.[0])} />
+          <input ref={shotRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => pickScreenshots(e.target.files)} />
+          {shots.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto">
+              {shots.map((s, i) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={i} src={`data:image/jpeg;base64,${s}`} alt={`Recipe screenshot ${i + 1}`} className="h-28 w-auto rounded-lg border border-line object-cover opacity-70" />
+              ))}
+            </div>
+          )}
           {isLink || pasteRecipe ? (
             <>
-              <Button className="w-full" onClick={readRecipe} disabled={busy || !text.trim()}>
+              <Button className="w-full" onClick={() => readRecipe()} disabled={busy || !text.trim()}>
                 {busy ? "Reading recipe…" : "Read recipe"}
               </Button>
               <p className="text-xs text-muted">Claude reads the ingredients and works out the whole recipe. Then take a photo of your portion.</p>
@@ -305,10 +342,15 @@ export function MealLogger({ eatenAt, onSave, recent = [] }: { eatenAt: () => st
                   Barcode
                 </Button>
                 <Button className="flex-1" onClick={estimate} disabled={busy || (!text.trim() && !photo)}>
-                  {busy ? "Estimating…" : "Estimate"}
+                  {busy && !shots.length ? "Estimating…" : "Estimate"}
                 </Button>
               </div>
-              <p className="text-xs text-muted">A photo plus a few words (e.g. &quot;large serve, cooked in olive oil&quot;) gives the best estimate. Cooked from a recipe? Paste its link.</p>
+              <Button variant="secondary" className="w-full" onClick={() => shotRef.current?.click()} disabled={busy}>
+                {shots.length ? "Reading recipe…" : "📄 Recipe screenshot"}
+              </Button>
+              <p className="text-xs text-muted">
+                A photo plus a few words (e.g. &quot;large serve, cooked in olive oil&quot;) gives the best estimate. Cooked from a recipe? Paste its link, or pick screenshots of its ingredients (up to {MAX_SCREENSHOTS}).
+              </p>
             </>
           )}
           {recipes.length > 0 && !pasteRecipe && (
